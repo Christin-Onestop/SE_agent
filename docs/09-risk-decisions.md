@@ -21,6 +21,8 @@
 | R13 | 两套计划/规格模型并存（`core/planning.py` 的 `DevelopmentPlan`/`Engineering` 与编排层计划 dict + SQLite 状态机） | 中 | 中 | 新代码以编排层为准并在文档标注；合并前不扩展旧模型；安排一次对齐或弃用旧模型的 ADR | 同功能出现两种数据结构 | C | 监控中 |
 | R14 | 编排层 `agent.py` 直接调用 OpenAI SDK，绕过 `ModelRunner` 的预算、缓存、调用日志与用量台账 | 中 | 中 | 登记为迁移期例外；CI 只用 monkeypatch；后续收敛为统一模型层并补用量测试 | 真实运行无 token/调用记录 | C | 监控中 |
 | R15 | 交接契约常量仍为 `homework2/homework3`，与项目阶段命名不一致 | 低 | 低 | 保留 0.1 兼容；在下一次 major 版本统一改名并同步 schema/测试/文档 | 下游/评审混淆阶段含义 | A | 监控中 |
+| R16 | 想复刻参考项目 Harnessless 的平台形态（Electron、原生 CLI 编排、多 Bot 信箱） | 中 | 高 | 见 ADR-0004：只吸收"证据/诚实状态/测试冻结/跨模型审校"内核，明确不做平台形态；加分项统一标 P2 | 出现 Electron/CLI 适配/信箱相关任务卡 | A | 监控中 |
+| R17 | "测试冻结"缺一等产物 `test.md`，独立验收易退化为"自己出题自己批" | 中 | 高 | FR-27：测试矩阵与边界用例作为一等产物与 spec 一同冻结，改动需重新审批；独立 tester 非构建方 | 修复 PR 同时改测试 | D | 监控中 |
 
 ## 2. 决策记录（轻量）
 
@@ -32,6 +34,7 @@
 | D4 | 2026-12-17 | 门禁采用 Ruff + pytest + Windows CI；测试只用 mock | 离线可复现、零成本、与课程环境一致 | 真实调用单独记录，不进 CI |
 | D5 | 2026-12-17 | 保留 Streamlit 作为唯一界面技术 | 已有面板与主题组件，重写前端投入产出低 | 后续仅在 M4 增强交付/验收页 |
 | D6 | 2026-12-17 | 迁入 assignment-2 编排层到 `src/se_agent/orchestration/`，剔除书店模板执行器/组装/模板，吸收交接包离线校验，新增 PyYAML 与 LangGraph 依赖 | 复用已测试的计划校验、状态机与证据链，尽快形成闭环；剔除只绑定书店案例的演示代码 | 测试 11→42 项；遗留 R13/R14/R15，详见 ADR-0003 |
+| D7 | 2026-12-17 | 依据参考项目 Harnessless，明确定位为"协助软件工程全过程的智能体"，吸收证据链/诚实状态/测试冻结/跨模型审校内核，明确不做平台形态 | 与两个参考项目同属"软件工厂"但需收敛；证据内核是课程可验证的差异化点，平台形态投入产出比低 | 新增 ADR-0004；补 FR-27/FR-32 与 NFR-03 强化；新增 R16/R17 |
 
 > 重大架构取舍（例如 M1 是否恢复 LangGraph、是否引入独立任务计划生成器）请新增 `docs/adr/NNNN-*.md`，不要只记在群聊里。
 
@@ -40,4 +43,5 @@
 - [ADR-0001](adr/0001-src-layout.md)：采用 `src/` 包布局与模块分层
 - [ADR-0002](adr/0002-copy-shared-kernel.md)：从旧 integration 只迁入需求层依赖的共享内核
 - [ADR-0003](adr/0003-adopt-assignment2-orchestrator.md)：迁入 assignment-2 编排层并剔除书店模板演示
+- [ADR-0004](adr/0004-reference-positioning.md)：相对参考项目 Harnessless 的定位与边界
 - 模板见 `docs/templates/adr-template.md`

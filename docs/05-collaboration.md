@@ -1,25 +1,24 @@
 # 团队协作规范
 
+> 本组 3 人，对应三条主线（详见 `docs/06-plan-wbs.md` 与 README）：需求生成、需求解析（编排器）、项目实现（编码与验收）。
+
 ## 1. 角色与代码归属
 
-| 角色 | 负责目录/主题 | 评审人 |
-|---|---|---|
-| A 组长/架构 | 总体架构、`docs/03-*`、跨模块集成、发布 | B 或 D |
-| B 需求论证 | `src/se_agent/requirements/`、需求提示词与规则 | C 或 A |
-| C 编排与平台 | `core/`（非 schemas 部分）、`orchestration/`、CLI、存储 | A 或 D |
-| D 验证与质量 | `tests/`、`delivery/verification`、CI、测试/验收文档 | B 或 C |
-| E 界面与文档 | `requirements/discussion_ui.py`、`ui/`、README、演示脚本 | A 或 B |
+| 代号 | 主线 | 负责目录/主题 | 兼任职责 |
+|---|---|---|---|
+| **A** | 一·需求生成 | `src/se_agent/requirements/`、需求提示词与规则、`requirements/discussion_ui.py` | 组长/架构：范围与节奏、`docs/03-*`、跨模块集成、发布 |
+| **B** | 二·需求解析 | `src/se_agent/orchestration/`（规格导入、任务分解、质量循环、状态机、CLI）、`core/`（schemas 之外） | 平台与存储：`core/storage.py`、`pyproject.toml` |
+| **C** | 三·项目实现 | 执行侧（`agent_executor` 的后续）、规划中的 `delivery/`（代码生成、独立验收、RTM、复验）、`tests/`、CI | 验证与质量、README 与演示脚本 |
 
+- **评审矩阵**（互为评审，不得自评）：A 的 PR 由 B 审；B 的 PR 由 C 审；C 的 PR 由 A 审。
 - **共享文件唯一写入人**：`core/schemas.py`、`core/planning.py`、`pyproject.toml`、`README.md`、`docs/01-*`、`docs/02-*`、`docs/04-*`、`.github/*`。其他人需要修改时先提 Issue/PR 留言，由写入人改或明确授权。
 - 成员名单与具体分工在首次会议上填下表并提交 PR：
 
-| 角色 | 姓名 | 学号 | 联系方式 | 备注 |
-|---|---|---|---|---|
-| A | | | | |
-| B | | | | |
-| C | | | | |
-| D | | | | |
-| E | | | | |
+| 主线 | 代号 | 姓名 | 学号 | 联系方式 | 备注 |
+|---|---|---|---|---|---|
+| 一·需求生成 | A | | | | |
+| 二·需求解析 | B | | | | |
+| 三·项目实现 | C | | | | |
 
 ## 2. 分支与提交
 
@@ -44,6 +43,7 @@
 - 每周一次 30–45 分钟同步会：进展、阻塞、下周计划、风险更新；纪要放 `docs/` 或团队共享文档并在群内贴链接。
 - 异步沟通默认在群内；影响接口/范围的决定必须落到文档（ADR 或需求文件），口头决定不算数。
 - 遇到阻塞超过 4 小时主动升级给组长，不独自死磕。
+- **三条主线的交接点**：A→B 以 `DesignSpecification`（或契约 0.1 JSON）交接；B→C 以已批准的任务计划（含冻结的 `test.md`）交接。交接物变更须通知下游并评估返工（见 `docs/04-contracts.md`）。
 
 ## 5. 完成的定义（Definition of Done）
 

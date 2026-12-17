@@ -12,3 +12,4 @@
 | [0001](0001-src-layout.md) | 采用 `src/` 包布局与模块分层 | 已接受 | 2026-12-17 |
 | [0002](0002-copy-shared-kernel.md) | 只迁入需求层依赖的共享内核 | 已接受 | 2026-12-17 |
 | [0003](0003-adopt-assignment2-orchestrator.md) | 迁入 assignment-2 编排层并剔除书店模板演示 | 已接受 | 2026-12-17 |
+| [0004](0004-reference-positioning.md) | 相对参考项目 Harnessless 的定位与边界 | 已接受 | 2026-12-17 |
