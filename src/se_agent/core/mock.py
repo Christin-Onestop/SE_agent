@@ -1,0 +1,342 @@
+"""Deterministic examples for exercising the workflow without network calls."""
+
+import re
+
+from se_agent.core.benchmark_fixtures import spec_reply
+from se_agent.core.schemas import WEIGHTS
+
+OPTIONS = {
+    "directory": {
+        "title": "轻量信息目录",
+        "approach": "以人工维护的信息目录作为可独立验证的课程原型。",
+        "value": "先验证目标用户是否能更快找到需要的信息。",
+        "features": ["浏览与筛选", "查看来源和更新时间", "提交纠错反馈"],
+        "limitations": "仅模拟已授权或公开数据，不承诺实时同步。",
+        "assumptions": [
+            {
+                "statement": "目标用户有重复查找信息的场景。",
+                "critical": False,
+                "verification_plan": "请三位目标用户完成同一信息查找任务，记录耗时与反馈。",
+            }
+        ],
+    },
+    "integration": {
+        "title": "接入外部平台",
+        "approach": "使用现有平台的数据接口，将查询和操作集中到一个入口。",
+        "value": "可减少重复录入，但效果依赖数据接口。",
+        "features": ["同步公开状态", "统一查询与操作入口"],
+        "limitations": "需要取得真实接口文档与使用授权。",
+        "assumptions": [
+            {
+                "statement": "外部平台提供可用且已授权的接口。",
+                "critical": True,
+                "verification_plan": "取得平台方提供的接口文档和授权说明。",
+            }
+        ],
+    },
+    "manual": {
+        "title": "人工服务验证",
+        "approach": "以表单和人工记录模拟服务，先检验需求再决定是否开发。",
+        "value": "低成本发现高频问题和业务流程。",
+        "features": ["收集请求", "人工响应", "记录需求与响应时间"],
+        "limitations": "适合小样本，人工维护成本随规模增长。",
+        "assumptions": [],
+    },
+}
+
+
+def problem_observation(category, text, *, ref="USER-IDEA", origin="inference"):
+    return {"category": category, "text": text, "source_ids": [ref], "origin": origin,
+            "quote": text if origin == "user" else None}
+
+
+def mock_problem_dimensions(idea: str) -> list[dict]:
+    data = ("预约状态来源", "预约冲突处理") if "预约" in idea else ("状态信息来源", "信息交付方式")
+    return [
+        {
+            "label": label, "reason": "不同的机制决定覆盖范围与维护负担。",
+            "choices": [{"label": name, "mechanism": mechanism} for name, mechanism in choices],
+        }
+        for label, choices in zip(data, [
+            [("自维护目录", "由管理员从授权来源更新记录。"),
+             ("接口集成", "从已授权外部服务获取状态。"),
+             ("人工登记", "由值班人员在请求发生后登记。")],
+            [("自主使用", "使用者浏览结构化记录并筛选。"),
+             ("统一入口", "软件编排多个操作步骤。"),
+             ("协助处理", "登记请求并由人工处理例外。")],
+        ], strict=True)
+    ]
+
+
+def mock_problem(task: str, role: str, payload: dict) -> dict:
+    sources = payload["sources"]
+    idea = sources["USER-IDEA"]
+    ambiguous = len(idea) <= 3 and len(sources) == 1
+    goal_ref = "USER-GOAL" if "USER-GOAL" in sources else next(
+        (ref for ref in reversed(sources) if ref.startswith("DEC-")), "USER-IDEA",
+    )
+    if task == "problem_explore":
+        category, note = {
+            "pm": ("success_criteria", "记录示例任务是否完成及用时。"),
+            "user": ("scenarios", "使用者在开始任务前确认当前可用信息。"),
+            "tech": ("pain_points", "跨来源同步可能增加资料维护负担。"),
+            "devil": ("assumptions", "验证当前流程中是否经常出现知识缺口。"),
+        }[role]
+        return {
+            "observations": [problem_observation(
+                category, note, origin="hypothesis" if role == "devil" else "inference",
+            )],
+            "ambiguity": "目标和对象缺少足以区分首版范围的描述。" if ambiguous else None,
+        }
+    observations = [
+        problem_observation("statement", idea[:2400], origin="user"),
+        *[view["observations"][0] for view in payload["role_views"].values()],
+    ]
+    if "大学生" in idea:
+        observation = problem_observation("stakeholders", "大学生", origin="user")
+        observations.append(observation)
+    if not ambiguous:
+        observations.append(problem_observation(
+            "goals", sources[goal_ref][:2400], ref=goal_ref, origin="user",
+        ))
+    return {"observations": observations, "dimensions": mock_problem_dimensions(idea)}
+
+
+def mock_semantic(payload: dict) -> dict:
+    def key(text):
+        return re.sub(r"[\W_]+", "", text.casefold())
+
+    rows = []
+    for left, right in payload["pairs"]:
+        first, second = payload["options"][left], payload["options"][right]
+        a, b = ([key(text) for text in item["features"]] for item in (first, second))
+        choices_a = first.get("exploration_choices", {})
+        choices_b = second.get("exploration_choices", {})
+        duplicate = (
+            len(set(a)) == len(a) and sorted(a) == sorted(b)
+            and key(first["approach"]) == key(second["approach"])
+            and all(choices_a[ref] == choices_b[ref] for ref in choices_a.keys() & choices_b.keys())
+        )
+        rows.append({
+            "left_id": left, "right_id": right,
+            "relationship": "DUPLICATE" if duplicate else "DISTINCT",
+            "rationale": "归一化后的设计机制和功能等价。" if duplicate else "测试候选的设计机制或功能不同。",
+            "feature_matches": [(i, b.index(v) + 1) for i, v in enumerate(a, 1)] if duplicate else [],
+        })
+    return {"relations": rows}
+
+
+def mock_reply(task: str, role: str, payload: dict) -> dict:
+    # 正常完整流程（无对照实验标志）走到任务一末端也会调用 requirements_spec。
+    # 之前只有 benchmark 设置「对照实验」时才有兜底，导致无 key 演示在「确定方案 → 生成设计规格」
+    # 这一步直接抛 Unknown mock task 而失败。这里对 requirements_spec 无条件复用同一套固定规格，
+    # engineering_design（任务二）仍保持仅在对照实验下提供，避免改变任务二的既有语义。
+    if (
+        task in {"benchmark_direct_spec", "requirements_spec"}
+        or (payload.get("对照实验") and task == "engineering_design")
+    ):
+        return spec_reply(task, payload)
+    if task == "plan_repair":
+        return {"summary": "模拟模式没有生成可验证的修复。"}
+    if task == "feedback_impact":
+        feedback = payload["feedback"]
+        if any(word in feedback for word in ("措辞", "文案", "错别字", "润色")):
+            return {"scope": "wording", "reason": "该反馈要求调整方案文档表达。"}
+        if feedback.startswith("目标改为"):
+            return {"scope": "goal", "replacement": feedback.removeprefix("目标改为").strip(),
+                    "reason": "新的核心目标有明确原文。"}
+        if feedback.startswith(("范围改为", "限制改为")):
+            return {"scope": "scope", "replacement": feedback[4:].strip(),
+                    "reason": "新的首版范围或限制有明确原文。"}
+        return {"scope": "technical", "option_id": payload["selected_option"],
+                "reason": "该反馈只调整当前方向的实现。"}
+    if task == "revise_feedback_option":
+        option = {
+            key: value for key, value in payload["option"].items() if key in {
+                "title", "approach", "value", "features", "limitations", "assumptions",
+                "exploration_choices", "addressed_problem_ids", "benefits", "estimated_cost",
+                "implementation_path", "validation_plan",
+            }
+        }
+        option["assumptions"] = [
+            {key: item[key] for key in ("statement", "critical", "verification_plan")}
+            for item in option["assumptions"]
+        ][:3]
+        option["approach"] = f"{option['approach']}按批次受理变更，提交前生成差异清单和复核入口。"
+        option["implementation_path"] = ["准备变更批次", "生成差异清单", "复核后发布变更"]
+        return {"option": option, "reason": "将人工维护集中到具备差异确认的批次。"}
+    if task == "revise_feedback_wording":
+        key, text = next(iter(payload["sections"].items()))
+        return {"sections": {key: f"{text}\n\n首版范围以已确认的核心问题为准。"}}
+    if task in {"problem_explore", "problem_definition"}:
+        return mock_problem(task, role, payload)
+    if task == "semantic_cluster":
+        return mock_semantic(payload)
+    if task == "supplement_divergence":
+        return {"fusions": []}
+    if task == "score_feedback":
+        return {"options": [
+            {"assessment": item, "reason": "现有材料不足以改变该角色的判断。"}
+            for item in payload["own_assessments"]
+        ]}
+    if task == "revise_option_design":
+        return {"option": None, "rationale": "当前测试响应保留待处理的异议。"}
+    if task == "synthesize":
+        return {"fusions": []}
+    if task == "feasibility_gate":
+        return {"options": [
+            {
+                "option_id": option["id"], "option_version": option["version"],
+                "checks": [
+                    {
+                        "constraint_id": key,
+                        "result": "UNKNOWN" if text == "范围与限制待确定" else "PASS",
+                        "basis": "unverified" if text == "范围与限制待确定" else "design",
+                        "rationale": "固定测试场景中的设计分析，未执行实际验证。",
+                    }
+                    for key, text in payload["constraints"].items()
+                ],
+            } for option in payload["options"]
+        ]}
+    if task == "respond":
+        return {"responses": [
+            {
+                "issue_id": issue["id"], "action": "accept", "content": "优先验证核心场景。",
+                "rationale": "先比较核心功能覆盖及原型的维护成本。",
+            } for issue in payload["issues"]
+        ]}
+    if task == "review_revision":
+        known = {e["id"] for e in payload["evidence"] if e["judgment"] == "supported"}
+        return {"findings": [
+            {
+                "issue_id": issue["id"],
+                "verdict": "resolved" if issue["kind"] in {"tradeoff", "value"}
+                or issue["evidence_id"] in known else "retained",
+                "rationale": "按当前方案版本与提案者回应复核适用范围。",
+                "evidence_ids": [issue["evidence_id"]] if issue["evidence_id"] in known else [],
+            } for issue in payload["issues"]
+        ]}
+    if task == "requirement_trace":
+        decisions = [item["id"] for item in payload["design_decisions"]]
+        return {"links": [
+            {
+                "requirement_id": item["id"], "source_ids": decisions if i == 0 else ["USER-IDEA"],
+                "rationale": "固定测试输入中的需求来源映射。",
+            } for i, item in enumerate(payload["requirements"])
+        ]}
+    if task == "diverge":
+        key = {"pm": "directory", "user": "directory", "tech": "integration", "devil": "manual"}[
+            role
+        ]
+        note = {
+            "pm": "先用最小功能验证价值，避免提前承担集成成本。",
+            "user": "先确认信息查找的痛点与频率，需要实际用户任务验证。",
+            "tech": "接口集成收益较大，需把依赖和验证条件写清。",
+            "devil": "服务需求可能不值得开发，建议先用人工方式检验。",
+        }[role]
+        option = OPTIONS[key]
+        if "dimensions" in payload:
+            index = ("directory", "integration", "manual").index(key)
+            option = {
+                **option,
+                "exploration_choices": {
+                    dim["id"]: dim["choices"][index % len(dim["choices"])]["id"]
+                    for dim in payload["dimensions"]
+                },
+                "addressed_problem_ids": list(payload["problem_items"]),
+                "benefits": [option["value"]], "estimated_cost": "课程原型以一人周估算，尚待验证",
+                "implementation_path": [option["approach"]],
+                "validation_plan": "用三条代表性记录跑一次首版工作流，核对响应状态。",
+            }
+        return {"options": [option], "note": note}
+
+    if task == "critique":
+        seen = set()
+        reviews = []
+        for claim in payload["claims"]:
+            if claim["author"] != role and claim["author"] not in seen:
+                reviews.append(
+                    {
+                        "claim_id": claim["id"],
+                        "stance": "conditional",
+                        "reason": "方向具有验证价值，应先核查其依赖与维护成本。",
+                    }
+                )
+                seen.add(claim["author"])
+        objections = []
+        if role == "user":
+            option = payload["options"][0]
+            objections.append(
+                {
+                    "option_id": option["id"],
+                    "kind": "value",
+                    "severity": "minor",
+                    "reason": "便利性与数据维护成本之间需要明确优先级。",
+                    "action": "由用户明确本轮是优先快速验证，还是优先功能覆盖。",
+                }
+            )
+        return {
+            "reviews": reviews,
+            "objections": objections,
+            "checked_assumptions": payload["critical_ids"] if role == "devil" else [],
+        }
+
+    if task == "critique_assumption":
+        return {
+            "reason": f"尚缺少验证「{payload['assumption']['statement']}」的实测或用户反馈。",
+            "action": payload["assumption"]["verification_plan"],
+        }
+
+    if task == "internal_resolution":
+        return {"decisions": [
+            {"issue_id": issue["id"], "choice": "优先验证核心场景",
+             "rationale": "根据当前原型目标控制实施范围。"}
+            for issue in payload["issues"]
+        ]}
+
+    if task == "score":
+        assessments = []
+        for option in payload["options"]:
+            blocked = [
+                item["id"]
+                for item in option["assumptions"]
+                if item["critical"] and item["status"] != "supported"
+            ]
+            grade = 4 if option["title"] == OPTIONS["directory"]["title"] else 3
+            scores = dict.fromkeys(WEIGHTS, grade)
+            if blocked:
+                scores["feasibility"] = None
+            assessments.append(
+                {
+                    "option_id": option["id"],
+                    "scores": scores,
+                    "reasons": {
+                        name: "依据原型范围与当前依赖判断，实际效果待验证。" for name in WEIGHTS
+                    },
+                    "stance": "conditional" if blocked else "support",
+                    "condition_ids": blocked,
+                    "rationale": "按现有材料评价，可行性取决于已列出的前提。",
+                }
+            )
+        return {"assessments": assessments}
+
+    if task == "hard_block_review":
+        return {"findings": [{"issue_id": item["id"], "verdict": "uncertain",
+                              "rationale": "模拟模型无法独立核查此项报告。"}
+                             for item in payload["issues"]]}
+
+    if task == "signoff":
+        blocking = payload["blocking_ids"]
+        return {
+            "verdict": "conditional" if blocking else "approve",
+            "condition_ids": blocking,
+            "reason": "关键前提尚待核实。" if blocking else "范围、验证计划及未决事项已经列明。",
+        }
+
+    if task == "revise":
+        return {
+            "changes": ["明确小样本验证的负责人、时间及成功条件。"],
+            "rationale": "将验证计划写成可检查的交付项。",
+        }
+
+    raise ValueError(f"Unknown mock task: {task}")

@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+from se_agent.core.planning import DevelopmentPlan, PlanEdit, edited_plan
+from se_agent.core.schemas import Frame, canonical
+
+DEVELOPMENT_QUESTIONS = {"design_clarify", "project_clarify", "project_review_clarify"}
+APPROVAL_QUESTIONS = {"proposal_confirm", "requirements_confirm", "design_confirm", "plan_confirm"}
+
+
+def validate_answer(request: dict, answer: dict) -> None:
+    if not isinstance(answer, dict) or answer.get("request_id") != request["id"]:
+        raise ValueError("该回答不匹配当前请求。请刷新后重试。")
+    reason = answer.get("reason")
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 2400:
+        raise ValueError("请填写有效的理由（最多 2400 字符）。")
+    value = answer.get("value")
+    if not isinstance(value, dict):
+        raise ValueError("请提交有效的回答。")
+    edit_request = request["kind"] == "plan_confirm" and value.get("action") == "edit_plan"
+    if len(canonical(value)) > (50_000 if edit_request else 12_000):
+        raise ValueError("请提交有效的回答。")
+    if value == {"stop": True}:
+        return
+    kind = request["kind"]
+    payload = request["payload"]
+    if kind == "plan_confirm" and value.get("action") in ("edit_plan", "recheck_plan", "repair_plan"):
+        if value.get("snapshot") != payload["snapshot"]:
+            raise ValueError("任务计划已更新，请刷新后重试。")
+        if value["action"] == "recheck_plan":
+            if not payload.get("approval_blocked"):
+                raise ValueError("当前任务计划没有需要重新核对的重大评审意见。")
+            return
+        if value["action"] == "repair_plan":
+            feedback = value.get("feedback", "")
+            if not isinstance(feedback, str) or len(feedback) > 2400:
+                raise ValueError("补充说明须为最多 2400 字符的文本。")
+            if not payload.get("approval_blocked") or (
+                not payload.get("repair_available", True)
+                and (not feedback.strip() or feedback.strip() == payload.get("previous_repair_feedback"))
+            ):
+                raise ValueError("当前版本没有待自动修复的新信息。")
+            return
+        edit = PlanEdit.model_validate(value.get("edit"))
+        edited_plan(DevelopmentPlan.model_validate(payload["document"]), edit)
+        return
+    if kind == "proposal_confirm" and value.get("action") == "provide_evidence":
+        if value.get("snapshot") != payload["snapshot"]:
+            raise ValueError("证据必须提交到当前方案版本。")
+        issues = value.get("issue_ids", [value.get("issue_id")])
+        if (not isinstance(issues, list) or not issues
+                or any(not isinstance(item, str) or item not in payload.get("evidence_targets", {})
+                       for item in issues) or len(set(issues)) != len(issues)):
+            raise ValueError("请选择本方案仍待核查的事实异议。")
+        if value.get("verdict") not in ("supported", "refuted", "inconclusive") or any(
+            not isinstance(value.get(field), str) or not 1 <= len(value[field].strip()) <= 2400
+            for field in ("source", "excerpt")
+        ):
+            raise ValueError("请填写核查结论、可核对的来源和内容摘要。")
+        return
+    if kind in APPROVAL_QUESTIONS:
+        if type(value.get("approve")) is not bool or value.get("snapshot") != payload["snapshot"]:
+            raise ValueError("确认必须对应当前规格或任务计划版本。")
+        if value["approve"] and payload.get("approval_blocked"):
+            if kind == "proposal_confirm":
+                blockers = " ".join(payload.get("approval_blocking_reasons", []))
+                raise ValueError(f"当前方案签署未通过，请补充材料或退回修改。{blockers}")
+            raise ValueError("计划还有重大评审问题，请先修复并复核。")
+        if value["approve"] and payload.get("needs_risk_ack") and value.get("risk_ack") is not True:
+            raise ValueError("请先查看并确认遗留风险。")
+        feedback = value.get("feedback", "")
+        if not isinstance(feedback, str) or len(feedback) > 2400:
+            raise ValueError("修改意见须为最多 2400 字符的文本。")
+        if not value["approve"] and not feedback.strip():
+            raise ValueError("退回时请填写修改意见。")
+        if kind == "proposal_confirm" and not value["approve"] and "feedback_scope" in value:
+            scope = value["feedback_scope"]
+            if scope not in ("auto", "goal", "scope", "candidate", "technical", "wording"):
+                raise ValueError("请选择有效的修改范围。")
+            if option_id := value.get("option_id"):
+                if scope not in ("candidate", "technical") or (
+                    not isinstance(option_id, str) or option_id not in payload.get("feedback_options", {})
+                ):
+                    raise ValueError("指定的候选不存在或与修改范围不匹配。")
+    elif kind in DEVELOPMENT_QUESTIONS:
+        reply = value.get("reply")
+        if not isinstance(reply, str) or not 1 <= len(reply.strip()) <= 2400:
+            raise ValueError("请用自然语言回复。")
+        if reply.strip().rstrip("。！!") == "你决定" and any(
+            question.get("user_decision", {}).get("category") in {"authorization", "missing_fact"}
+            for question in payload["questions"]
+        ):
+            raise ValueError("请明确回复这项授权或补充实际情况。")
+    elif kind == "frame":
+        Frame.model_validate(value)
+    elif kind == "shortlist":
+        options = value.get("option_ids")
+        available = {item["id"] for item in payload["options"]}
+        if (
+            not isinstance(options, list)
+            or not 1 <= len(options) <= 3
+            or any(not isinstance(item, str) for item in options)
+            or len(set(options)) != len(options)
+            or not set(options) <= available
+        ):
+            raise ValueError("请选择 1–3 个不同的有效候选。")
+    elif kind == "select":
+        if value.get("option_id") not in [item["option_id"] for item in payload["rankings"]]:
+            raise ValueError("请选择评分阶段中的有效候选。")
+    elif kind == "resolve":
+        if payload["issue"]["kind"] == "value":
+            choice = value.get("choice")
+            if not isinstance(choice, str) or not choice.strip() or len(choice) > 2400:
+                raise ValueError("请填写实际偏好或裁决。")
+        else:
+            verdict = value.get("verdict")
+            if not isinstance(verdict, str) or verdict not in {
+                "supported",
+                "refuted",
+                "inconclusive",
+                "defer",
+            }:
+                raise ValueError("请选择事实核查结论。")
+            if verdict != "defer" and any(
+                not isinstance(value.get(field), str)
+                or not value[field].strip()
+                or len(value[field]) > 2400
+                for field in ("source", "excerpt")
+            ):
+                raise ValueError("请填写可核对的来源与内容摘要。")
+    else:
+        raise ValueError("不支持的人工请求。")

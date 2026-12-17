@@ -1,0 +1,369 @@
+from __future__ import annotations
+
+import json
+import os
+import time
+from collections.abc import Callable
+from typing import TypeVar
+from urllib.parse import urlsplit
+
+from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
+from pydantic import BaseModel, ValidationError
+
+from se_agent.core import prompts
+from se_agent.core.mock import mock_reply
+from se_agent.core.presentation import STAGES
+from se_agent.core.schemas import ROLE_NAMES, RunConfig, canonical, digest
+from se_agent.core.storage import Store
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class ModelError(RuntimeError):
+    pass
+
+
+class BuildModelTimeout(ModelError):
+    pass
+
+
+class ModelInvalidOutput(ModelError):
+    pass
+
+
+class ModelOutputTruncated(ModelInvalidOutput):
+    pass
+
+
+def estimate_input_tokens(system: str, content: str, *, provider: str) -> int:
+    joined = system + content
+    byte_count = len(joined.encode())
+    if provider == "api":
+        return byte_count + 128
+    ascii_count = len(joined.encode("ascii", errors="ignore"))
+    wide_bytes = byte_count - ascii_count
+    # Reserve headroom for JSON punctuation, mixed scripts and message framing.
+    return (2 * ascii_count + 2) // 3 + (3 * wide_bytes + 3) // 4 + 256
+
+
+def configured_model() -> RunConfig:
+    endpoint = os.environ.get("MODEL_BASE_URL", "").strip().rstrip("/")
+    key = os.environ.get("MODEL_API_KEY", "").strip()
+    name = os.environ.get("MODEL_NAME", "").strip()
+    if endpoint or key or name:
+        parsed = urlsplit(endpoint)
+        if (
+            not key
+            or not name
+            or parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("请完整配置通用模型的接口地址、模型名和密钥。")
+        return RunConfig(mode="api", base_url=endpoint, model=name, technical_mode=True)
+    if not os.environ.get("DEEPSEEK_API_KEY", "").strip():
+        raise ValueError("请先在项目的配置文件中填写深度求索接口密钥。")
+    return RunConfig(
+        mode="deepseek",
+        model=os.environ.get("DEEPSEEK_MODEL", "").strip() or "deepseek-flash",
+        technical_mode=True,
+    )
+
+
+def validation_detail(exc: ValueError) -> str:
+    if not isinstance(exc, ValidationError):
+        return str(exc)
+    descriptions = {
+        "missing": "缺少必填字段",
+        "literal_error": "取值不在允许范围内",
+        "extra_forbidden": "包含未定义字段",
+        "json_invalid": "不是有效的结构化数据",
+        "too_long": "条目数量超限",
+        "too_short": "条目数量不足",
+        "string_too_short": "文本为空",
+        "string_too_long": "文本长度超限",
+        "string_type": "应为文本",
+        "list_type": "应为 JSON 数组，不能是对象、单个字符串或 null",
+        "dict_type": "应为 JSON 对象",
+        "model_type": "应为包含所需字段的 JSON 对象",
+    }
+    errors = exc.errors(include_input=False, include_url=False)
+    return "；".join(
+        f"{'.'.join(map(str, error['loc'])) or '整体输出'}："
+        + (str(error.get("ctx", {}).get("error", "校验不通过"))[:800]
+           if error["type"] == "value_error"
+           else descriptions.get(error["type"], "格式或类型不符合要求"))
+        + (
+            f"（允许值：{error['ctx']['expected']}）"
+            if error["type"] == "literal_error" and error.get("ctx", {}).get("expected")
+            else f"（最多 {error['ctx']['max_length']} 字符）"
+            if error["type"] == "string_too_long"
+            else f"（最多 {error['ctx']['max_length']} 条）"
+            if error["type"] == "too_long" and "max_length" in error.get("ctx", {})
+            else f"（至少 {error['ctx']['min_length']} 条）"
+            if error["type"] == "too_short" and "min_length" in error.get("ctx", {})
+            else ""
+        )
+        for error in errors[:3]
+    )
+
+
+class ModelRunner:
+    def __init__(self, store: Store, run_id: str, config: RunConfig, *, resuming: bool = False):
+        self.store, self.run_id, self.config = store, run_id, config
+        self.resuming = resuming
+        key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+        base_url = "https://api.deepseek.com"
+        if config.mode == "api":
+            current = configured_model()
+            if current.mode != "api" or current.base_url != config.base_url:
+                raise ValueError("该任务使用的接口地址与当前配置不同，请恢复原配置或新建任务。")
+            base_url = current.base_url
+            key = os.environ.get("MODEL_API_KEY", "").strip()
+        if config.mode == "deepseek" and not key:
+            raise ValueError("请先在项目配置文件中填写深度求索的接口密钥。")
+        self.client = (
+            OpenAI(api_key=key, base_url=base_url, max_retries=0) if config.mode != "mock" else None
+        )
+
+    def close(self) -> None:
+        if self.client:
+            self.client.close()
+
+    def run(
+        self,
+        phase: str,
+        role: str,
+        payload: dict,
+        schema: type[T],
+        validate: Callable[[T], None] | None = None,
+    ) -> T:
+        task_label = f"{ROLE_NAMES[role]}在{STAGES[phase]}阶段"
+        input_hash = digest(payload)
+        file_stage = phase == "project_file"
+        base = prompts.COMMON.rstrip("，") + "。" if file_stage else prompts.BASE
+        system = f"{base}\n{prompts.ROLES[role]}\n{prompts.TASKS[phase]}"
+        if self.config.uses_practical_review and phase not in {
+            "task_execute", "task_review", "project_probe", "project_plan", "project_file",
+            "project_review", "project_runtime_repair", "project_patch", "project_html_tail", "project_test_outline", "project_test_case",
+        }:
+            system += "\n" + prompts.PRACTICAL_REVIEW
+        system += "\nJSON Schema: " + canonical(schema.model_json_schema())
+        prompt_hash = digest(system)
+        task_prefix = f"{phase}:{role}:{input_hash[:20]}:"
+        task = task_prefix + prompt_hash[:12]
+        report_stage = phase.startswith("report_")
+        repairable_stage = report_stage or file_stage or phase in {
+            "project_plan", "project_probe", "project_review", "project_runtime_repair", "project_patch", "project_html_tail", "project_test_outline", "project_test_case",
+            "requirements_spec", "engineering_design",
+            "task_decompose", "plan_review", "plan_repair", "task_execute", "task_review", "internal_resolution",
+            "critique", "critique_assumption", "score", "synthesize", "feasibility_gate",
+            "respond", "review_revision", "requirement_trace",
+            "problem_explore", "problem_definition", "semantic_cluster", "supplement_divergence",
+            "diverge", "score_feedback", "feedback_impact",
+            "revise_feedback_option", "revise_feedback_wording",
+            "revise_option_design", "hard_block_review", "signoff",
+        }
+        cached = self.store.cached(self.run_id, task)
+        if cached is not None and phase in {
+            "project_file", "project_patch", "project_html_tail", "project_test_outline", "project_test_case",
+        } and validate:
+            try:
+                validate(schema.model_validate_json(cached))
+            except ValueError:
+                self.store.invalidate_cached(self.run_id, task, cached)
+                cached = None
+        if cached is not None:
+            result = schema.model_validate_json(cached)
+            if validate and phase in {
+                "synthesize", "feasibility_gate", "respond", "review_revision", "requirement_trace",
+                "problem_explore", "problem_definition", "semantic_cluster", "supplement_divergence",
+                "diverge", "score_feedback", "feedback_impact",
+                "revise_feedback_option", "revise_feedback_wording",
+                "revise_option_design", "hard_block_review", "signoff", "score",
+                "project_plan", "project_patch", "project_html_tail", "project_test_outline", "project_test_case",
+            }:
+                validate(result)
+            return result
+        if file_stage or (self.resuming and (report_stage or phase == "critique")):
+            for saved_task, saved in self.store.cached_phase(self.run_id, phase):
+                if saved_task.startswith(task_prefix):
+                    try:
+                        result = schema.model_validate_json(saved)
+                        if validate:
+                            validate(result)
+                    except ValueError:
+                        continue
+                    return result
+
+        previous = [row for row in self.store.call_log(self.run_id) if row["task"] == task]
+        if (
+            file_stage
+            and len(previous) >= 2
+            and all(
+                row["diagnostic"] in {"模型输出被截断", "模型返回空响应或内容被截断"}
+                for row in previous[-2:]
+            )
+        ):
+            raise ModelOutputTruncated(f"{task_label}的输出被截断。")
+        first_attempt = 0 if repairable_stage and self.resuming else len(previous)
+        attempt_limit = 3
+        if phase == "signoff" and self.config.uses_practical_review:
+            # Reopening the same snapshot must not repeat corrections already tried.
+            first_attempt = sum(row["status"] == "invalid_output" for row in previous)
+            attempt_limit = 2
+        last_diagnostic = previous[-1]["diagnostic"] if previous and repairable_stage else None
+        repair = (
+            f"\n上次校验问题：{last_diagnostic}。请按要求重新返回完整的 JSON。"
+            if last_diagnostic
+            else ""
+        )
+        output_limit = self.config.max_output_tokens
+        if phase == "project_patch":
+            output_limit = min(output_limit, 3072)
+        if phase == "project_test_outline":
+            output_limit = min(output_limit, 4096)
+        elif phase == "project_test_case":
+            output_limit = min(output_limit, 2048)
+        if phase == "review_revision" and self.config.stage_budgets.get("negotiation"):
+            output_limit = min(output_limit, 3072, 1024 + 512 * len(payload.get("required_issue_ids", ())))
+        if first_attempt >= attempt_limit and phase == "signoff" and last_diagnostic:
+            raise ModelInvalidOutput(f"{task_label}已停止重复校验：{last_diagnostic}")
+        for attempt in range(first_attempt, attempt_limit):
+            content = canonical(payload) + repair
+            request_estimate = estimate_input_tokens(system, content, provider=self.config.mode) + output_limit
+            call_id, timeout = self.store.reserve(
+                self.run_id,
+                task,
+                role,
+                input_hash,
+                digest(system + repair),
+                request_estimate,
+                self.config,
+            )
+            started = time.monotonic()
+            usage = None
+            truncated = False
+            try:
+                if self.client is None:
+                    raw = canonical(mock_reply(phase, role, payload))
+                    usage = {
+                        "total_tokens": max(1, (len(system) + len(content) + len(raw)) // 3),
+                        "simulated": True,
+                    }
+                else:
+                    completion = self.client.chat.completions.create(
+                        model=self.config.model,
+                        messages=[
+                            {"role": "system", "content": system},
+                            {"role": "user", "content": content},
+                        ],
+                        response_format={"type": "json_object"},
+                        max_tokens=output_limit,
+                        **(
+                            {"extra_body": {"thinking": {"type": "disabled"}}}
+                            if self.config.mode == "deepseek"
+                            else {}
+                        ),
+                        timeout=timeout,
+                    )
+                    usage = completion.usage.model_dump(mode="json") if completion.usage else None
+                    raw = completion.choices[0].message.content if completion.choices else None
+                    truncated = bool(
+                        completion.choices and completion.choices[0].finish_reason == "length"
+                    )
+                    if truncated:
+                        output_limit = self.config.max_output_tokens
+                        raise ValueError("模型输出被截断")
+                    if not raw:
+                        raise ValueError("模型返回空响应")
+                try:
+                    result = schema.model_validate_json(raw)
+                except ValidationError as exc:
+                    errors = exc.errors(include_input=False, include_url=False)
+                    if phase == "respond" and all(error["loc"][:1] == ("revision",) for error in errors):
+                        response = json.loads(raw)
+                        response["revision"] = None
+                        result = schema.model_validate(response)
+                    elif allowed_generated_annotations(phase, errors):
+                        result = schema.model_validate_json(raw, extra="ignore")
+                    else:
+                        raise
+                if validate:
+                    validate(result)
+            except (APIConnectionError, APIStatusError) as exc:
+                status = getattr(exc, "status_code", None)
+                rejected = status is not None and 400 <= status < 500 and status not in {408, 499}
+                label = f"状态码 {status}" if status else (
+                    "请求超时" if isinstance(exc, APITimeoutError) else "连接错误"
+                )
+                self.store.end_call(
+                    call_id, "rejected" if rejected else "unknown",
+                    {"total_tokens": 0} if rejected else usage,
+                    time.monotonic() - started, diagnostic=label,
+                )
+                # A long construction request already spent its full network timeout.
+                # Let the user resume from the saved file instead of silently waiting again.
+                if phase.startswith("project_") and (isinstance(exc, APITimeoutError) or status == 408):
+                    raise BuildModelTimeout(f"{task_label}调用模型超时，已保存此前的构建进度。") from None
+                if attempt + 1 < attempt_limit and (status is None or status in {408, 429} or status >= 500):
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+                raise ModelError(f"{task_label}调用模型失败（{label}）。") from None
+            except ValueError as exc:
+                detail = validation_detail(exc)
+                self.store.end_call(
+                    call_id,
+                    "invalid_output",
+                    usage,
+                    time.monotonic() - started,
+                    diagnostic=detail,
+                )
+                if (repairable_stage or not repair) and attempt + 1 < attempt_limit:
+                    repair = f"\n上次校验问题：{detail}。请按要求重新返回完整的 JSON。"
+                    if file_stage:
+                        repair += ' 将完整文件文本放在 {"content":"..."} 中，勿用说明代替源码。'
+                        if "unterminated string literal" in detail:
+                            repair += (
+                                " 请重写该处字面量并检查上下文。多行字符串使用三引号。"
+                                " 涉及反斜线时可用 chr(92) 或为 SQL ESCAPE 选择一个普通字符，"
+                                " 并同步对该字符及通配符进行转义。"
+                            )
+                    continue
+                if truncated:
+                    raise ModelOutputTruncated(f"{task_label}的输出被截断。") from None
+                raise ModelInvalidOutput(f"{task_label}的输出未通过校验：{detail}") from None
+            except BaseException:
+                self.store.end_call(call_id, "unknown", usage, time.monotonic() - started)
+                raise
+            self.store.complete_call(call_id, result.model_dump_json(), usage, time.monotonic() - started)
+            self.store.check_cancel(self.run_id)
+            return result
+        raise ModelError(f"{task_label}已达到请求次数上限。")
+
+
+def allowed_generated_annotations(phase: str, errors: list[dict]) -> bool:
+    if any(error["type"] != "extra_forbidden" for error in errors):
+        return False
+    if phase == "score":
+        return True
+    if phase not in {"synthesize", "supplement_divergence", "revise_option_design", "revise_feedback_option"}:
+        return False
+    program_fields = {
+        "id", "version", "status", "claim_ids", "change_reason", "hard_constraint_results",
+        "elimination_reason", "parent_option_ids", "parent_versions", "inherited_limitations",
+        "features_note", "features_note_removed", "limitations_note",
+    }
+    annotations = {("fusions_note",), ("note",), ("relations",)} if phase in {
+        "synthesize", "supplement_divergence",
+    } else set()
+    if phase == "supplement_divergence":
+        annotations.add(("round",))
+    return all(
+        ("option" in error["loc"] and error["loc"][-1] in program_fields)
+        or error["loc"] in annotations
+        for error in errors
+    )
