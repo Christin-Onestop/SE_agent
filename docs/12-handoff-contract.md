@@ -12,6 +12,9 @@
 
 ## 2. 需求层 → 编排层：设计规格 JSON
 
+> 完整可运行的开发基准样例见 `examples/specs/campus-study-design.json`（原生 `DesignSpecification`，
+> 6 条需求、3 模块、2 接口，已通过 `validate_spec` 与契约 0.1 转换校验）。
+
 最小结构：
 
 ```json

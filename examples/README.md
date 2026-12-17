@@ -2,9 +2,10 @@
 
 存放可复制的示例输入、演示脚本与期望输出说明。
 
-已有示例规格（`examples/specs/`，迁自 assignment-2）：
+已有示例规格（`examples/specs/`）：
 
-- `arithmetic-design.json`：四则运算网页规格，任务编排审批页默认载入；
+- `campus-study-design.json`：**全组端到端开发基准样例**（原生 `DesignSpecification`，6 条需求、3 模块、2 接口）。已通过 `validate_spec` 与契约 0.1 转换校验，供 B（任务分解）、C（代码生成）、D（独立验收）统一使用；主题为“校园自习空间查询”，与交接契约 `12-handoff-contract.md` 中的示例一致。
+- `arithmetic-design.json`：四则运算网页规格（迁自 assignment-2），任务编排审批页默认载入；
 - `online-bookstore-srs-v0.1.md`：在线书店 SRS（11 条 Must 需求，带验收列），用于演示 Markdown 规格适配；
 - `todo-example.md`：待办事项摘要（未带验收列），用于演示“缺少验收条件时必须报错”。
 

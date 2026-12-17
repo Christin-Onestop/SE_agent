@@ -88,14 +88,23 @@ flowchart TD
 
 编排层内部依赖：`quality → agent`；`agent_executor → agent`；`contracts → engine`；`handoff → contracts`；`cli` 组合以上模块；`spec_ui` 只依赖 `agent/contracts/plan/quality`；`dashboard` 只依赖 `engine/plan/agent_executor`。详细流程与不变量见 [11-orchestration.md](11-orchestration.md)。
 
-### 3.4 规划中的目录（暂未创建，避免空壳）
+### 3.4 交付层 `src/se_agent/delivery/`（M2–M3，逐步落地）
+
+| 模块 | 职责 | 关键对象/函数 | 状态 |
+|---|---|---|---|
+| `manifest.py` | 交付物清单：逐文件 SHA-256 + 根哈希，写出/校验 `manifest.json` | `build_manifest`、`verify_manifest`、`root_hash`、`compute_files`、`ManifestError` | 已实现（T2.3） |
+
+依赖方向：`delivery → core`（或直接标准库），不依赖 `orchestration`；`delivery` 作为
+`orchestration` 交接包的下游消费者，只读契约 JSON / 文件，不改编排层内部状态。
+
+后续规划（暂未创建，避免空壳）：
 
 ```text
 src/se_agent/
 ├── core/            共享内核（已有）
 ├── requirements/    需求生成（已有）
 ├── orchestration/   任务编排（已有：计划校验、状态机、执行证据、交接契约）
-├── delivery/        M2–M3：整体交付清单、独立验收、RTM、干净目录复验
+├── delivery/        交付清单（manifest 已实现）；独立验收、RTM、干净目录复验（规划中）
 └── ui/              M2：统一工作台入口（当前保留 requirements/discussion_ui 与 orchestration/spec_ui、dashboard）
 ```
 

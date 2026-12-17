@@ -1,0 +1,87 @@
+{
+  "title": "校园自习空间查询",
+  "overview": "一个单页 Web 原型：用户可按楼宇和开放时段筛选校内自习空间，查看编号、名称、楼宇、来源与更新时间；后端用 Python 标准库提供只读的模拟数据接口。",
+  "requirements": [
+    {
+      "id": "R-001",
+      "priority": "Must",
+      "description": "展示模拟自习空间列表，每条包含编号、名称、楼宇、来源和更新时间。",
+      "acceptance": "页面加载后列表非空，每行显示编号、名称、楼宇、来源、更新时间五个字段，无空白占位。"
+    },
+    {
+      "id": "R-002",
+      "priority": "Must",
+      "description": "按楼宇筛选自习空间。",
+      "acceptance": "选择某楼宇后，列表只显示该楼宇的空间；选择“全部”恢复完整列表。"
+    },
+    {
+      "id": "R-003",
+      "priority": "Must",
+      "description": "按开放时段筛选自习空间。",
+      "acceptance": "选择某时段后，列表只显示覆盖该时段的空间；切换时段结果随之更新。"
+    },
+    {
+      "id": "R-004",
+      "priority": "Must",
+      "description": "后端以 HTTP 接口提供只读的模拟空间数据。",
+      "acceptance": "GET 数据接口返回 HTTP 200，响应为 JSON 数组且非空，字段与前端展示一致。"
+    },
+    {
+      "id": "R-005",
+      "priority": "Must",
+      "description": "数据来源与更新时间对用户可见。",
+      "acceptance": "页面底部或列表内可见“来源”与“更新时间”说明，且非空。"
+    },
+    {
+      "id": "R-006",
+      "priority": "Should",
+      "description": "提供关键词搜索，按名称模糊匹配。",
+      "acceptance": "输入关键词后列表只显示名称包含该关键词的空间，忽略大小写。"
+    }
+  ],
+  "modules": [
+    {
+      "id": "MOD-01",
+      "name": "数据层",
+      "responsibility": "提供只读的模拟空间数据，含编号、名称、楼宇、开放时段、来源与更新时间。",
+      "requirement_ids": ["R-004"]
+    },
+    {
+      "id": "MOD-02",
+      "name": "服务层",
+      "responsibility": "暴露只读 HTTP 接口，把空间数据以 JSON 返回。",
+      "requirement_ids": ["R-004", "R-005"]
+    },
+    {
+      "id": "MOD-03",
+      "name": "前端",
+      "responsibility": "加载并展示空间列表，支持楼宇筛选、时段筛选与关键词搜索。",
+      "requirement_ids": ["R-001", "R-002", "R-003", "R-005", "R-006"]
+    }
+  ],
+  "interfaces": [
+    {
+      "id": "IF-001",
+      "name": "空间数据查询",
+      "source_module": "MOD-02",
+      "target_module": "MOD-03",
+      "contract": "GET /api/spaces 返回 JSON 数组，每项含 id、name、building、hours、source、updated_at 六个字段。"
+    },
+    {
+      "id": "IF-002",
+      "name": "模拟数据读取",
+      "source_module": "MOD-01",
+      "target_module": "MOD-02",
+      "contract": "服务层通过数据层提供的只读访问函数读取空间列表，不直接持有数据。"
+    }
+  ],
+  "constraints": [
+    "仅使用模拟数据，不接入真实教务或楼宇系统。",
+    "后端使用 Python 标准库（http.server），前端使用原生 HTML、CSS、JavaScript。",
+    "数据接口只读，不提供新增、修改或删除。"
+  ],
+  "assumptions": [
+    "楼宇集合固定为至少 3 栋，开放时段集合固定为“全天 / 上午 / 下午 / 晚间”。",
+    "模拟数据至少包含 8 条空间记录，覆盖全部楼宇与时段。"
+  ]
+}
