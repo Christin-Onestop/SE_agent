@@ -69,23 +69,24 @@
 
 ## 5. 角色与职责
 
-> 本组 3 人，对应三条主线；姓名由组长在首次会议上确定并写入 `docs/05-collaboration.md` 的通讯录。
+> 本组 4 人，对应三条主线；姓名由组长在首次会议上确定并写入 `docs/05-collaboration.md` 的通讯录。"项目实现"按**编码 vs 验收**拆给 C、D 两人协作。
 
 | 代号 | 主线 | 主要职责 |
 |---|---|---|
 | A | 一·需求生成（兼组长/架构） | `requirements/` 规则与提示词、讨论面板；范围与节奏、架构决策、跨模块集成 |
 | B | 二·需求解析 | `orchestration/` 规格导入、任务分解、质量循环、状态机、CLI；`core/storage.py` |
-| C | 三·项目实现（兼验证/文档） | 执行侧与 `delivery/`（代码生成、独立验收、RTM、复验）；测试、CI、README、演示 |
+| C | 三·项目实现（编码） | 执行侧与 `delivery/` 代码生成、工具循环编码；交付物清单（manifest） |
+| D | 三·项目实现（验收） | `delivery/` 独立验收、RTM、干净目录复验与篡改拦截；测试、CI、README、演示 |
 
-- 交接：A→B 以 `DesignSpecification`（契约 0.1 JSON）；B→C 以已批准任务计划（含冻结 `test.md`）。
-- 评审矩阵：A 的 PR 由 B 审、B 由 C 审、C 由 A 审（互为评审，不得自评）。详见 [docs/05-collaboration.md](05-collaboration.md)。
+- 交接：A→B 以 `DesignSpecification`（契约 0.1 JSON）；B→C 以已批准任务计划（含冻结 `test.md`）；C→D 以代码与交付物清单（D 独立验收，不与 C 同源出题）。
+- 评审矩阵：A 的 PR 由 B 审、B 由 C 审、C 由 D 审、D 由 A 审（互为评审，不得自评）。详见 [docs/05-collaboration.md](05-collaboration.md)。
 
 ## 6. 约束与假设
 
 - 技术栈以 Python 3.11 + Pydantic 2 + OpenAI 兼容接口 + Streamlit + SQLite 为主；任务计划质量循环沿用作业二的 LangGraph 状态图（见 ADR-0003）。
 - 开发机主要是 Windows，CI 使用 `windows-latest`；所有路径与编码需兼容 Windows。
 - 真实模型调用会产生费用且结果非确定，测试一律使用 mock；真实模型演示一次并记录用量。
-- 3 人小组，每人对应一条主线（需求生成 / 需求解析 / 项目实现），每周 8–10 小时/人；超出需剪裁范围而不是降低质量底线。
+- 4 人小组，对应三条主线（需求生成 / 需求解析 / 项目实现，其中项目实现按编码 vs 验收拆给两人），每周 8–10 小时/人；超出需剪裁范围而不是降低质量底线。
 
 ## 7. 相关文档
 
