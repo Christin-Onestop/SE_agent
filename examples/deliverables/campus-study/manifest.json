@@ -1,0 +1,13 @@
+{
+  "manifest_version": "0.1",
+  "artifact_type": "delivery_manifest",
+  "produced_by": "delivery",
+  "files": {
+    "data.py": "sha256:536b1e17af96dc599e8dd34c6325552d735e4b1d94060de52a0fa1bfdf84c5c0",
+    "server.py": "sha256:eaa8b7b18a2f1997c6027d49c0f880adef6c1460def03c2c6b07576925d55683",
+    "static/app.js": "sha256:c303861d090e71a9f7aca4f31088bffbf6d85c034a73d0df04e2090f9ec8f095",
+    "static/index.html": "sha256:e358beec4af18c62e5a8e1e52d7e3ffe941d3f78c5c403dba61e2c65b0c9be24",
+    "static/style.css": "sha256:bc4bcff1e213b6e49de72d4ea368ffc76050ca5042c3e99f4d59ac0ca77d5fd9"
+  },
+  "root_hash": "sha256:8d6ea2d48c8265bbed727059174c88aa6ac8e8a5fff8c328ad385e762963b9d4"
+}

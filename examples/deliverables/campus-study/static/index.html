@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>校园自习空间查询</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="app">
+    <h1>校园自习空间查询</h1>
+
+    <section class="filters">
+      <label>
+        楼宇
+        <select id="building-filter">
+          <option value="">全部</option>
+        </select>
+      </label>
+      <label>
+        时段
+        <select id="hours-filter">
+          <option value="">全部</option>
+        </select>
+      </label>
+      <label>
+        关键词
+        <input id="keyword" type="text" placeholder="按名称搜索，忽略大小写" />
+      </label>
+    </section>
+
+    <p class="status" id="status">加载中…</p>
+
+    <table class="spaces">
+      <thead>
+        <tr>
+          <th>编号</th>
+          <th>名称</th>
+          <th>楼宇</th>
+          <th>开放时段</th>
+          <th>来源</th>
+          <th>更新时间</th>
+        </tr>
+      </thead>
+      <tbody id="spaces-body"></tbody>
+    </table>
+
+    <footer class="meta">
+      <span id="source">来源：加载中</span>
+      <span id="updated-at">更新时间：加载中</span>
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -9,6 +9,22 @@
 - `online-bookstore-srs-v0.1.md`：在线书店 SRS（11 条 Must 需求，带验收列），用于演示 Markdown 规格适配；
 - `todo-example.md`：待办事项摘要（未带验收列），用于演示“缺少验收条件时必须报错”。
 
+参考实现（`examples/deliverables/campus-study/`，C 线代码生成的“金标准靶子”）：
+
+- 严格对照 `examples/specs/campus-study-design.json` 的 3 模块 / 2 接口 / 6 条验收条件；
+- `data.py`（MOD-01 数据层，10 条模拟记录覆盖 3 楼宇 4 时段）、`server.py`（MOD-02 服务层，`http.server` 只读 `GET /api/spaces`）、`static/`（MOD-03 前端，列表 + 楼宇/时段筛选 + 关键词搜索）；
+- 纯 Python 标准库 + 原生 HTML/CSS/JS，无外部依赖；`tests/test_campus_study_reference.py` 离线验证（6 例）；
+- `manifest.json` 由 `delivery.manifest.build_manifest` 生成，供 D 独立验收复验比对。
+
+```bash
+# 启动参考实现（127.0.0.1:8000）
+cd examples/deliverables/campus-study
+python server.py
+
+# 离线验证
+uv run pytest tests/test_campus_study_reference.py -q
+```
+
 规划中的示例（M1 完成时补齐）：
 
 - `ideas/study-room.md`：校园自习空间查询想法
