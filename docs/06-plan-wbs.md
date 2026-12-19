@@ -5,7 +5,7 @@
 ## 0. 当前进展（2026-12-19）
 
 - **已完成（迁入方式）**：T2.1 规格 → 任务计划（结构校验、依赖无环、需求覆盖）已由 `assignment-2` 编排层迁入到 `src/se_agent/orchestration/`，并在 `tests/test_orchestration_*.py` 有离线测试；同时迁入计划质量循环（分解/审核/修订）、人工批准页、SQLite 状态机、执行 Agent 证据与交接包导出/离线校验（详见 [11-orchestration.md](11-orchestration.md)）。
-- **C 线已完成**：T2.3 交付物清单（`delivery/manifest.py`，逐文件 SHA-256 + 根哈希 + 篡改校验）；样例参考实现 `examples/deliverables/campus-study/`（对照基准样例规格的 3 模块/2 接口/6 验收条件，纯标准库，6 例离线测试通过），作为代码生成金标准与 D 验收靶子。
+- **C 线已完成**：T2.3 交付物清单（`delivery/manifest.py`，逐文件 SHA-256 + 根哈希 + 篡改校验）；样例参考实现 `examples/deliverables/campus-study/`（对照基准样例规格的 3 模块/2 接口/6 验收条件，纯标准库，6 例离线测试通过），作为代码生成金标准与 D 验收靶子；T5.1 工具循环编码（`delivery/coder.py`，读→改→跑测试，模型函数可注入、补丁路径 fail-closed）。**T4.2 端到端预演脚本骨架** `examples/e2e_dry_run.py` 已离线跑通：准备缺文件工作目录 → 注入自定位测试 → `tool_loop` 补丁生成代码 → `build_manifest` 出清单 → `verify_manifest` 复验，运行记录如实记录耗时/token/根哈希；真实端到端仅需替换 `patch_fn` 与 `test_command` 两处。
 - **部分完成**：T2.2 人工批准与哈希绑定——审批页把决定绑定到审核记录哈希、交接包带 `plan_hash`/`content_hash`，但尚未与统一运行台账（T1.3）及上游变更失效联动。
 - **仍需自研**：T1.1–T1.5（需求层阶段契约与统一台账、mock 全流程 demo）、T2.4–T2.6（独立验收、RTM、规格变更包与测试冻结）、T3.*（干净目录复验与篡改拦截）、T4.*、T5.1（工具循环编码）。
 - 编排层迁入改变了一条依赖：T1.2/T1.3 不再阻塞 T2.1，但独立验收/复验仍必须依赖 T2.3 与统一台账。

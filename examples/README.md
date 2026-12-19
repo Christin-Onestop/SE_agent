@@ -48,6 +48,24 @@ assert result["passed"] is True
 - 测试失败输出会回传给下一次 ``patch_fn``，供模型针对性修复；
 - 达到 ``max_iterations`` 仍失败时如实返回，不伪造通过。
 
+端到端预演脚本（`examples/e2e_dry_run.py`，T4.2 骨架）：
+
+把「规格 → 计划 → 生成代码 → 跑测试 → 出清单 → 验收」整条链路串成一条命令，离线
+可完整跑通（不调模型、不读密钥），用于证明链路逻辑闭环、也为真实端到端备好骨架。
+
+```bash
+uv run python examples/e2e_dry_run.py          # 输出到 examples/_e2e_out/
+uv run python examples/e2e_dry_run.py --json   # 单行 JSON 运行记录
+```
+
+演示闭环：准备缺文件的工作目录 → 注入自定位测试（模拟“冻结的 test.md → 测试代码”）
+→ `tool_loop` 补丁生成代码 → `build_manifest` 出清单 → `verify_manifest` 复验。运行记录
+`run_record.json` 如实记录每步耗时、token（mock 标记 `simulated`）与产物根哈希。
+
+**升级为真实端到端（T4.2）只需替换两处**：把 `patch_fn` 换成 `ModelRunner.run(
+phase="project_patch", ...)` 或 `orchestration.agent.request_json(...)` 的包装，把
+`test_command` 换成对生成目录自身测试的命令。详见脚本 docstring。
+
 规划中的示例（M1 完成时补齐）：
 
 - `ideas/study-room.md`：校园自习空间查询想法
