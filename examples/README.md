@@ -25,6 +25,29 @@ python server.py
 uv run pytest tests/test_campus_study_reference.py -q
 ```
 
+工具循环编码（`delivery/coder.py`，T5.1）：核心是「读代码 → 补丁 → 跑测试 → 校验」循环，
+模型函数由调用方注入（测试用 mock），循环调度与补丁路径校验为纯规则、可离线测试。
+
+```python
+from se_agent.delivery.coder import tool_loop
+
+def patch_fn(prompt: str) -> dict:
+    # 实际接入模型时，把 prompt 交给模型，返回 {"files": {"path": "text"}, "summary": "..."}
+    return {"files": {"flag.txt": "ok"}, "summary": "补上文件"}
+
+result = tool_loop(
+    Path("some_project"),
+    patch_fn=patch_fn,
+    test_command=["uv", "run", "pytest", "-q"],
+    initial_prompt="让测试通过",
+)
+assert result["passed"] is True
+```
+
+- 补丁路径严格校验（拒绝绝对路径、`..`、反斜杠、盘符），越界即 fail-closed；
+- 测试失败输出会回传给下一次 ``patch_fn``，供模型针对性修复；
+- 达到 ``max_iterations`` 仍失败时如实返回，不伪造通过。
+
 规划中的示例（M1 完成时补齐）：
 
 - `ideas/study-room.md`：校园自习空间查询想法
