@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 from se_agent.core.models import configured_model
 
 from .agent import ModelRequestError, request_json
+from .engine import TaskStatus
 from .plan import PlanError
 
 
@@ -134,3 +135,22 @@ def _fail_if_running(engine, task_id: str, reason: str) -> None:
             engine.fail(task_id, reason)
     except Exception:
         pass
+
+def run_trial(engine, plan, root):
+    """Continue one trial from its verified checkpoints, without signing off tasks."""
+    engine.verify_trial_checkpoint()
+    tasks = {task["id"]: task for task in plan["tasks"] if task["type"] != "human"}
+    for key, record in engine.records.items():
+        if key in tasks and record.status == TaskStatus.AWAITING_ACCEPTANCE:
+            engine.verify_trial_artifact(key)
+        elif key in tasks and record.status == TaskStatus.FAILED:
+            engine.retry(key)
+
+    while ready := [key for key in engine.ready_tasks() if key in tasks]:
+        task_id = ready[0]
+        try:
+            execute_agent(engine, tasks[task_id], root)
+            engine.verify_trial_artifact(task_id)
+        except PlanError as exc:
+            raise PlanError(f"{task_id}：{exc}") from exc
+    return engine.records

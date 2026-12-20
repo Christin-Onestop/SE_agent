@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
 
-from se_agent.orchestration.plan import PlanError, load_plan, validate_plan
+from se_agent.orchestration.plan import PlanError, compare_plans, load_plan, validate_plan
 
 
 def base_plan(outputs):
@@ -67,3 +68,29 @@ def test_dependency_cycle_and_uncovered_requirement_rejected():
     plan["tasks"][0]["depends_on"] = ["T-2"]
     with pytest.raises(PlanError, match="循环"):
         validate_plan(plan)
+
+def test_revision_impact_follows_dependencies_and_keeps_unrelated_task_reusable():
+    baseline = base_plan(["a.py"])
+    task = baseline["tasks"][0]
+    baseline["tasks"] += [
+        {**task, "id": "T-2", "depends_on": ["T-1"], "outputs": ["b.py"]},
+        {**task, "id": "T-3", "depends_on": ["T-2"], "outputs": ["c.py"]},
+        {**task, "id": "T-4", "outputs": ["d.py"]},
+    ]
+    candidate = deepcopy(baseline)
+    candidate["tasks"][0]["acceptance"] = ["verifies the new behavior"]
+    impact = compare_plans(baseline, candidate)
+    assert impact["changed"] == ["T-1"]
+    assert impact["downstream"] == ["T-2", "T-3"]
+    assert impact["reuse_candidates"] == ["T-4"]
+    assert compare_plans(baseline, baseline, changed_requirements={"R-1"})["revalidate"] == [
+        "T-1", "T-2", "T-3", "T-4"
+    ]
+
+
+def test_revision_preview_rejects_dangling_dependency():
+    baseline = base_plan(["a.py"])
+    candidate = deepcopy(baseline)
+    candidate["tasks"][0]["depends_on"] = ["T-missing"]
+    with pytest.raises(PlanError, match="依赖不存在的任务：T-missing"):
+        compare_plans(baseline, candidate)

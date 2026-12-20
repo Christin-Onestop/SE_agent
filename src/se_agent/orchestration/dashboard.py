@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import Lock, Thread
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from .agent_executor import execute_agent
+from .agent_executor import execute_agent, run_trial
 from .engine import Orchestrator, TaskStatus
 from .plan import PlanError, load_plan
 
@@ -18,6 +18,13 @@ def serve(plan_path, db_path, port=8510, *, show_summary=False):
     db_path = Path(db_path).resolve()
     engine = Orchestrator(plan, db_path, recover_running=True)
     artifacts = db_path.parent / (db_path.name + ".artifacts")
+
+    trial_db = db_path.with_name(db_path.name + ".trial.sqlite3")
+    trial_root = trial_db.with_name(trial_db.name + ".artifacts")
+    trial_engine = None
+    if trial_db.exists():
+        trial_engine = Orchestrator(plan, trial_db, trial=True, recover_running=True)
+    trial_message = ""
 
     operation_lock = Lock()
     execution_lock = Lock()
@@ -39,6 +46,17 @@ def serve(plan_path, db_path, port=8510, *, show_summary=False):
         finally:
             del execution_notes[:-5]
             execution_lock.release()
+    def background_trial():
+        nonlocal trial_message
+        try:
+            records = run_trial(trial_engine, plan, trial_root)
+            count = sum(record.status == TaskStatus.ARTIFACT_VERIFIED for record in records.values())
+            trial_message = f"试跑结束，{count} 项产物通过文件校验。行为验收未运行。"
+        except (PlanError, OSError, sqlite3.Error) as exc:
+            trial_message = f"试跑停止：{exc}"
+        finally:
+            execution_lock.release()
+
     class Handler(BaseHTTPRequestHandler):
         def page(self, message=""):
             rows = []
@@ -107,6 +125,20 @@ details{font-size:12px;margin:8px 0;color:#59677a}textarea{padding:8px;min-heigh
 .muted{font-size:13px;color:#7b8797}</style><h1>任务执行看板</h1>
             <p>先执行可执行的任务，查看产物并验收。后续任务将在依赖通过后自动解锁。</p>"""
             body += "<p>" + html.escape(message) + "</p>"
+            if plan.get("confirmed_by"):
+                body += '<h2>自动试跑</h2><p>试跑只校验生成文件。人工任务与行为验收另行处理。</p>'
+                body += f'<p role="status">{html.escape(trial_message)}</p>'
+                if trial_engine is not None:
+                    body += "<ul>"
+                    for key, record in trial_engine.records.items():
+                        state = "产物已校验" if record.status == TaskStatus.ARTIFACT_VERIFIED else statuses[record.status.value]
+                        detail = record.result if record.status == TaskStatus.FAILED else ""
+                        body += f"<li>{html.escape(key)} · {state} · 第 {record.attempts} 次 {html.escape(detail or '')}</li>"
+                    body += "</ul>"
+                    body += f"<p>试跑产物目录 <code>{html.escape(str(trial_root))}</code></p>"
+                disabled = " disabled" if execution_lock.locked() else ""
+                label = "继续试跑" if trial_engine is not None else "开始一键试跑"
+                body += f'<form method="post"><button name="action" value="trial"{disabled}>{label}</button></form>'
             if show_summary:
                 records = engine.records
                 total = len(records)
@@ -305,6 +337,7 @@ details{font-size:12px;margin:8px 0;color:#59677a}textarea{padding:8px;min-heigh
                 operation_lock.release()
 
         def perform_action(self):
+            nonlocal trial_engine, trial_message
             # Reject browser cross-origin form submissions to the local service.
             # Both 127.0.0.1 and localhost are accepted because either is normal
             # for a local demo; the port still has to match this server.
@@ -329,6 +362,21 @@ details{font-size:12px;margin:8px 0;color:#59677a}textarea{padding:8px;min-heigh
                 return values.get(name, [""])[0]
             task_id, action = value("task"), value("action")
             try:
+                if action == "trial":
+                    if not plan.get("confirmed_by"):
+                        raise PlanError("请先核对并批准计划")
+                    if not execution_lock.acquire(blocking=False):
+                        raise PlanError("已有任务在后台运行")
+                    try:
+                        if trial_engine is None:
+                            trial_engine = Orchestrator(plan, trial_db, trial=True)
+                        trial_message = "正在后台试跑，页面会自动更新。"
+                        Thread(target=background_trial, daemon=True).start()
+                    except Exception:
+                        execution_lock.release()
+                        raise
+                    self.redirect("")
+                    return
                 if action == "agent-run":
                     task = next(item for item in plan["tasks"] if item["id"] == task_id)
                     if task["type"] == "human":

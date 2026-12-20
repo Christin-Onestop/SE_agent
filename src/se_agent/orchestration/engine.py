@@ -24,6 +24,7 @@ class TaskStatus(StrEnum):
     RUNNING = "running"
     AWAITING_ACCEPTANCE = "awaiting_acceptance"
     DONE = "done"
+    ARTIFACT_VERIFIED = "artifact_verified"
     FAILED = "failed"
     PAUSED = "paused"
 
@@ -52,8 +53,10 @@ class Orchestrator:
         db_path: str | Path = "homework2.sqlite3",
         *,
         recover_running: bool = False,
+        trial: bool = False,
     ) -> None:
         validate_plan(plan)
+        self.trial = trial
         self.specification = plan.get("specification", "")
         self._tasks = {task["id"]: task for task in plan["tasks"]}
         self._db_path = Path(db_path)
@@ -141,6 +144,8 @@ class Orchestrator:
 
     def _verify_identity(self, plan: dict[str, Any]) -> None:
         signature = self._signature(plan)
+        if self.trial:
+            signature = f"trial:{signature}"
         with self._transaction() as db:
             db.execute("CREATE TABLE IF NOT EXISTS plan_identity (signature TEXT NOT NULL)")
             row = db.execute("SELECT signature FROM plan_identity").fetchone()
@@ -304,6 +309,32 @@ class Orchestrator:
                 expected_attempts=old_attempts,
             )
 
+    def verify_trial_artifact(self, task_id: str) -> None:
+        if not self.trial or self._tasks[task_id]["type"] == "human":
+            raise PlanError("自动产物校验仅适用于试跑中的非人工任务")
+        with self._transaction() as db:
+            record = self._read_record(db, task_id)
+            if record.status != TaskStatus.AWAITING_ACCEPTANCE:
+                raise PlanError(f"{task_id} 没有待校验产物")
+            self._verify_evidence(self._tasks[task_id], record.result)
+            record.status = TaskStatus.ARTIFACT_VERIFIED
+            record.history.append("artifact_verified")
+            self._save(
+                db, record, "artifact_verified", record.result,
+                expected_status=TaskStatus.AWAITING_ACCEPTANCE, expected_attempts=record.attempts,
+            )
+            self._refresh_ready_db(db)
+
+    def verify_trial_checkpoint(self) -> None:
+        if not self.trial:
+            raise PlanError("试跑断点需要专用状态库")
+        for record in self.records.values():
+            if record.status == TaskStatus.ARTIFACT_VERIFIED:
+                try:
+                    self._verify_evidence(self._tasks[record.task_id], record.result)
+                except PlanError as exc:
+                    raise PlanError(f"{record.task_id} 的断点产物校验失败：{exc}") from exc
+
     def accept(
         self,
         task_id: str,
@@ -317,6 +348,8 @@ class Orchestrator:
         missing, changed or extra artifact rejects acceptance.  Human tasks
         require an explicit evidence description instead of a generated file.
         """
+        if self.trial:
+            raise PlanError("试跑产物不能签收，请使用正式运行")
         if not reviewer.strip():
             raise PlanError("验收人不能为空")
         if not (human_evidence and human_evidence.strip()):
@@ -477,8 +510,11 @@ class Orchestrator:
         )
 
     def _dependencies_done(self, db: sqlite3.Connection, task_id: str) -> bool:
+        completed = {TaskStatus.DONE}
+        if self.trial:
+            completed.add(TaskStatus.ARTIFACT_VERIFIED)
         for dependency in self._tasks[task_id]["depends_on"]:
-            if self._read_record(db, dependency).status != TaskStatus.DONE:
+            if self._read_record(db, dependency).status not in completed:
                 return False
         return True
 

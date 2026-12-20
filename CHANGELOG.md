@@ -6,6 +6,10 @@
 
 ### Added
 
+- 已批准计划支持独立试跑与失败恢复，保留已校验的产物，试跑结果和人工验收分开记录。
+
+- 编排审批页新增计划版本对照、下游复验范围和基于规格、计划与预览内容的审批绑定。
+
 - 新增任务编排层 `src/se_agent/orchestration/`（迁自 `assignment-2` 并改写导入）：计划校验 `plan.py`、LangGraph 质量循环 `quality.py`、模型适配 `agent.py`、执行 Agent 证据 `agent_executor.py`、SQLite 任务状态机 `engine.py`、规格/交接契约 `contracts.py`、交接包离线校验 `handoff.py`、命令行 `cli.py`、规格审批页 `spec_ui.py`、执行看板 `dashboard.py`。
 - 新增 CLI 子命令 `verify-handoff`（离线校验交接包）与入口 `se-agent-orchestration`。
 - 新增 `contracts/`：`design_spec.schema.json`、`orchestration_handoff.schema.json` 与说明。
