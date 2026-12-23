@@ -23,6 +23,7 @@ dev = [
 se-agent-orchestration = "se_agent.orchestration.cli:main"
 se-agent-delivery = "se_agent.delivery.cli:main"
 se-agent-pipeline = "se_agent.pipeline.cli:main"
+se-agent-app = "se_agent.__main__:main"
 
 [build-system]
 requires = ["hatchling>=1.27,<2"]

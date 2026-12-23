@@ -10,6 +10,8 @@
 
 ### Added
 
+- 新增顶层整合工作台 `src/se_agent/app.py`（对应原 `integration/app.py`，自建轻量、不重写业务）：三条主线的统一 Streamlit 入口，含「总览 / 需求论证 / 端到端流水线 / 运行台账」四个页签，复用 `RequirementsEngine`、`Pipeline`、`RunRecord`、`render_discussion` 与 `core/ui_theme`；默认 `mode="mock"` 离线可跑通。新增入口 `se-agent-app`（`python -m se_agent.app`）与 6 项离线测试 `tests/test_app.py`。
+
 - 新增交付验收层（D 线，T2.4–T2.6、T3.2–T3.3）与 [交付与独立验收说明](docs/14-delivery.md)：
   - `delivery/spec.py` / `common.py`：规格规范化（原生 `DesignSpecification` 或契约 0.1）、`spec.md` 渲染与公共哈希/路径工具；
   - `delivery/test_matrix.py`：冻结测试矩阵（command / http / manual 用例、冻结文件哈希、`matrix_hash`）、`test.md` 与按规格生成用例草稿（T2.4/T2.6）；

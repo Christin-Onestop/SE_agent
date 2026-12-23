@@ -88,6 +88,21 @@ uv run python -m se_agent.delivery report --package data/campus-acceptance/chang
 
 说明见 [docs/14-delivery.md](docs/14-delivery.md)。
 
+### 顶层整合工作台（对应原 app.py）
+
+三条主线的统一 Streamlit 入口，一个界面走通「想法 → 需求论证 → 任务编排 → 交付验收」，
+复用论证引擎、Pipeline 与证据链回放，不重写业务逻辑：
+
+```bash
+# 启动工作台（默认 mock 模式，离线可跑通）
+uv run streamlit run src/se_agent/app.py
+# 或
+uv run se-agent-app
+```
+
+页签：**总览**（三主线链路）· **需求论证**（想法 → 讨论面板 + 生成规格）·
+**端到端流水线**（一条命令串起三阶段）· **运行台账**（浏览并回放历史证据链）。
+
 真实模型调用需要在项目根目录复制 `.env.example` 为 `.env` 并填写自己的密钥；离线测试与 mock 不需要密钥。**不要把 `.env` 或任何真实密钥提交到仓库。**
 
 ## 目录结构
@@ -98,9 +113,11 @@ SE_agent/
 ├── pyproject.toml / .env.example / .gitignore / .python-version
 ├── .github/                     CI、PR 模板、Issue 模板
 ├── src/se_agent/
+│   ├── app.py                   顶层整合工作台（Streamlit，三主线统一入口）
 │   ├── core/                    共享内核：数据结构、模型接入、存储、展示与主题
 │   ├── requirements/            主线一：需求生成（论证、协商、收敛、追踪、讨论面板）
 │   ├── orchestration/           主线二/三：任务编排（计划校验/审核、状态机、执行证据、交接契约）
+│   ├── pipeline/                整合编排层（证据链、阶段门禁、需求论证引擎、断点续跑）
 │   └── delivery/                主线三·验收：清单哈希、测试冻结、独立验收、RTM、干净目录复验
 ├── tests/                       单元测试、夹具（fixtures/）与共享辅助
 ├── docs/                        项目与团队文档（先读 docs/README.md）
