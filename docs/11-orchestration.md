@@ -13,7 +13,7 @@
 5. 人工验收（核对证据与哈希）、退回、重试、暂停/恢复；
 6. 导出交接包并**离线**校验（清单、规格/计划哈希、产物哈希、验收记录）。
 
-不在本层范围内：重新设计产品需求、保证模型生成代码的业务正确性、代替人工验收、浏览器自动化验收（属于后续交付/独立验收层）。
+不在本层范围内：重新设计产品需求、保证模型生成代码的业务正确性、代替人工验收、正式交付验收（由下游独立负责）。
 
 ## 2. 端到端流程
 
@@ -179,7 +179,7 @@ uv run python -m se_agent.orchestration.dashboard \
 
 使用带审批人的计划启动看板后，可点击「开始一键试跑」。试跑状态及产物位于
 `<运行库>.trial.sqlite3` 及其 `.artifacts` 目录。每个非人工节点生成产物后，
-平台核对文件清单和哈希，记录为「产物已校验」。试跑只覆盖文件校验和执行器已有的静态检查。
+平台核对文件清单和哈希，记录为「产物已校验」。组装后可进行[网页验证与自动返工](auto-trial.md)。
 人工节点和需要其先完成的下游节点保留在等待状态。
 
 失败后点「继续试跑」。平台先校验断点产物，再从失败节点继续。
@@ -214,7 +214,7 @@ data/
 ## 8. 已知限制与后续工作
 
 1. **未迁入书店模板执行器**：原 `executor.py`、`assembly.py`、`templates/` 只服务“书店”固定任务 T-001~T-005，与通用编排无关，已剔除；执行统一走执行 Agent 或人工任务。
-2. **行为验证缺口**：`agent_executor` 只做语法检查，`evidence.behavior_verified` 恒为 `false`；没有自动运行生成代码、浏览器测试或独立测试角色。
+2. **行为验证缺口**：`agent_executor` 只做语法检查，`evidence.behavior_verified` 恒为 `false`；独立试跑将浏览器结果另存到 checks，不改变正式交接状态。
 3. **两套计划模型并存**：`core/planning.py` 仍有旧冻结版 `DevelopmentPlan` / `Engineering`，编排层使用更轻量的计划 dict + SQLite 状态机；尚未合并，接入前以编排层为准（风险 R13）。
 4. **模型调用未走 `ModelRunner`**：`orchestration/agent.py` 直接用 OpenAI SDK 读取 `.env`，不走 `core/models.py` 的预算、缓存与调用台账；属于迁入过渡期例外（ADR-0003），后续统一。
 5. **契约版本**：`CONTRACT_VERSION = "0.1"`，manifest 的 `produced_by="homework2"`、`handoff.target="homework3"` 为兼容既有 JSON Schema 保留；改名为产品内阶段名需升版本并写 ADR。

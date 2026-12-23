@@ -44,11 +44,14 @@ def execute_agent(engine, task, root):
         payload = {
             "specification": engine.specification,
             "task": task,
+            "output_owners": {path: item["id"] for item in engine.plan["tasks"]
+                              for path in item["outputs"]},
+            "approved_change_request": engine.plan.get("change_request"),
             "dependencies": context,
             "上次失败或退回原因": previous_result,
         }
         response, raw = request_json(
-            "Implement this task. Return a JSON object with files mapping relative path to complete "
+            "Only generate task.outputs, never other output_owners files. Reference their exact paths. Implement this task. Return a JSON object with files mapping relative path to complete "
             "UTF-8 source text. Generate exactly the declared outputs. Use the dependency files as "
             "the interface contract. For Python use the standard library; HTML/CSS/JS follow the specification. "
             "If a previous failure or rejection reason is provided, fix that cause instead of repeating it. "
@@ -154,3 +157,19 @@ def run_trial(engine, plan, root):
         except PlanError as exc:
             raise PlanError(f"{task_id}：{exc}") from exc
     return engine.records
+
+
+def generate_trial(engine, plan, root):
+    """Retry invalid generated outputs, never bypass checkpoint validation."""
+    retries = {}
+    while True:
+        try:
+            return run_trial(engine, plan, root)
+        except PlanError as exc:
+            failed = [k for k, r in engine.records.items() if r.status == TaskStatus.FAILED]
+            if len(failed) != 1 or not str(exc).startswith(failed[0] + "："):
+                raise
+            key = failed[0]
+            if retries.get(key, 0) >= 2 or "HTTP 40" in str(exc):
+                raise
+            retries[key] = retries.get(key, 0) + 1

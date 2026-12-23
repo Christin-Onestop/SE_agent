@@ -56,6 +56,7 @@ class Orchestrator:
         trial: bool = False,
     ) -> None:
         validate_plan(plan)
+        self.plan = plan
         self.trial = trial
         self.specification = plan.get("specification", "")
         self._tasks = {task["id"]: task for task in plan["tasks"]}
@@ -220,6 +221,15 @@ class Orchestrator:
         finally:
             db.close()
         return [dict(row) for row in rows]
+
+    def record_retest(self, task_id: str, verdict: str, note: str, reply: str = "") -> None:
+        if verdict not in {"untested", "passed", "failed"}:
+            raise PlanError("复验结果无效")
+        with self._transaction() as db:
+            if self._read_record(db, task_id).status != TaskStatus.DONE:
+                raise PlanError("只有已完成的任务可以补录复验")
+            detail = json.dumps({"verdict": verdict, "note": note, "reply": reply}, ensure_ascii=False)
+            self._event(db, task_id, "manual_retest", detail)
 
     def ready_tasks(self) -> list[str]:
         self.refresh_ready()
