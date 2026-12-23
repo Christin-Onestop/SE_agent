@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from .acceptance import run_acceptance
+from .acceptance import ACCEPTANCE_VERSION, run_acceptance
 from .change_package import load_package
 from .common import sha256_file, write_json
 from .manifest import (
@@ -192,9 +192,20 @@ def _load_recorded(recorded: Any) -> dict[str, Any] | None:
 
 
 def _compare_recorded(
-    recorded: dict[str, Any], reverified: dict[str, Any], matrix: dict[str, Any]
+    recorded: dict[str, Any], reverified: dict[str, Any], matrix: dict[str, Any],
+    package_hash: str,
 ) -> dict[str, Any]:
     mismatches: list[str] = []
+    if recorded.get("artifact_type") != "delivery_acceptance":
+        mismatches.append("验收记录的 artifact_type 不是 delivery_acceptance（可能不是验收证据）")
+    if recorded.get("acceptance_version") != ACCEPTANCE_VERSION:
+        mismatches.append(
+            f"验收记录版本不是 {ACCEPTANCE_VERSION}（不同版本的判定口径不可直接比对）"
+        )
+    if recorded.get("package_hash") != package_hash:
+        mismatches.append(
+            "验收记录绑定的冻结变更包与当前不一致（重新审批后须重跑验收）"
+        )
     if recorded.get("matrix_hash") != matrix["matrix_hash"]:
         mismatches.append("验收记录的测试矩阵哈希与当前冻结矩阵不一致")
     recorded_root = recorded.get("target_manifest_root_hash")
@@ -267,7 +278,9 @@ def verify_package(
                     f"失败 {summary['failed']}，未执行 {summary['not_run']}"
                 )
             if recorded is not None:
-                recorded_report = _compare_recorded(recorded, acceptance, matrix)
+                recorded_report = _compare_recorded(
+                    recorded, acceptance, matrix, package["package_hash"]
+                )
                 if not recorded_report["match"]:
                     errors.extend(recorded_report["mismatches"])
         ok = (

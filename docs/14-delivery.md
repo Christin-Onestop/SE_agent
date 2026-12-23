@@ -1,7 +1,7 @@
 # 交付与独立验收（D 线）
 
-> 更新：2026-12-23。实现位于 `src/se_agent/delivery/`，覆盖 T2.4、T2.5、T2.6、T3.2–T3.3
-> 与 T4.1（命令行 + HTML 证据报告降级实现）；
+> 更新：2026-12-23。实现位于 `src/se_agent/delivery/`，覆盖 T2.4、T2.5、T2.6、T3.2–T3.3、
+> T3.4 下游侧可选桥接与 T4.1（命令行 + HTML 证据报告降级实现）；
 > 对应需求 FR-24–FR-29 与测试计划 AC-07–AC-12。上游规格/计划与交接契约见
 > [04-contracts.md](04-contracts.md)、[12-handoff-contract.md](12-handoff-contract.md)。
 
@@ -17,7 +17,10 @@ D 线负责「项目实现 · 验收」：**不生成业务代码，也不修改
 - `delivery/` 只依赖标准库与同层模块，**不导入** `orchestration/`、`requirements/`、`core/`；
   上游数据一律通过契约 JSON 文件（规格、任务计划、交接包）与文件系统读取。
 - 测试与验收全程离线：不调用模型、不读取 `.env`；验收子进程会剔除 `DEEPSEEK_API_KEY`、
-  `OPENAI_API_KEY`、`MODEL_API_KEY` 等模型配置变量（NFR-01/NFR-05）。
+  `OPENAI_API_KEY`、`MODEL_API_KEY` 等模型配置与凭据变量，`PYTHONPATH`、`PYTHONHOME`、
+  `VIRTUAL_ENV` 等宿主 Python 路径，`*_PROXY` 代理变量；并固定 `PYTHONNOUSERSITE=1`、
+  `PYTHONHASHSEED=0`、`NO_PROXY=127.0.0.1,localhost,::1`，使同一交付包在不同机器上
+  得到可复现的验收结论（NFR-01/NFR-05/NFR-09）。
 - 所有校验 fail-closed：缺失、哈希不一致、零通过、全跳过都不会被记为 `passed`（NFR-03/NFR-04）。
 
 ## 2. 模块地图
@@ -33,6 +36,7 @@ D 线负责「项目实现 · 验收」：**不生成业务代码，也不修改
 | `rtm.py` | 需求追踪矩阵：需求 → 模块 → 任务 → 用例 → 证据 | `build_rtm`、`render_rtm_markdown`、`RTMError` |
 | `verify.py` | 导出 zip、干净目录解压复验、篡改差异与结论比对 | `export_package`、`verify_package`、`VerificationError` |
 | `report.py` | 交付证据报告：汇总冻结包/验收/RTM/复验为自包含 HTML | `collect_report`、`render_evidence_html`、`write_report_html` |
+| `ledger.py` | 统一运行台账可选桥接（T3.4 下游侧）：验收/复验结论 → `Workflow.record_check` 参数 | `acceptance_check_args`、`verification_check_args`、`record_checks`、`LedgerError` |
 | `cli.py` / `__main__.py` | 命令行入口 `python -m se_agent.delivery` | `main` |
 
 ## 3. 冻结测试矩阵与规格变更包（FR-25/FR-27）
@@ -113,7 +117,8 @@ change_package/
 
 1. 校验变更包完整性与矩阵合法性；校验交付目录 `manifest.json`；核对 `frozen_files`。
 2. 拒绝符号链接；把交付目录复制到临时工作副本（不修改交付目录），叠加包内 `tests/`。
-3. 用去除模型密钥的环境逐条执行用例。
+3. 用去除模型密钥/宿主 Python 路径/代理的隔离环境逐条执行用例（含 `{python}`、`{port}`
+   可移植占位符），不继承宿主机已安装的包。
 4. 写出 `acceptance.json` 与 `logs/<TC>.log`（完整输出；报告内输出截断到 6000 字符）。
 
 验收记录：
@@ -207,6 +212,12 @@ uv run python -m se_agent.delivery report --package data/change-package \
   --acceptance data/acceptance-report/acceptance.json \
   --rtm data/rtm/rtm.json --verification data/verify-report/verification.json \
   --out data/report.html --json data/report.json
+
+# 8) 把独立验收/复验结论登记到统一运行台账（需 B 线台账接口已合入）
+uv run python -m se_agent.delivery ledger \
+  --receipt data/approved-plan.json --plan \
+  --acceptance data/acceptance-report/acceptance.json \
+  --verification data/verify-report/verification.json
 ```
 
 退出码：`0` 通过/完整；`1` 验收未完成、RTM 有缺口或复验失败；`2` 输入或校验错误。
@@ -215,7 +226,8 @@ uv run python -m se_agent.delivery report --package data/change-package \
 ### 7.1 证据报告（`report.py`）
 
 `collect_report(package, acceptance=..., rtm=..., verification=...)` 先经 `load_package`
-复核冻结包，再校验三类证据的 `matrix_hash` 与冻结矩阵一致（不一致直接报错，不展示过期证据）。
+复核冻结包，再校验三类证据的 `matrix_hash`、产物类型与绑定字段（验收 `package_hash`、
+复验 `change_package_hash`）是否与当前冻结变更包一致（不一致直接报错，不展示过期证据）。
 `render_evidence_html` 输出自包含 HTML：结论卡片、冻结测试矩阵（用例与冻结文件哈希）、
 逐用例验收结果、RTM 覆盖与缺口、复验差异与记录比对。未提供的证据显示「未提供」，
 不计为通过；所有动态文本转义，页面不加载外部资源、不执行脚本。
@@ -233,12 +245,34 @@ uv run python examples/demo_campus_acceptance.py --json   # CI 用：临时目�
 - `demo_campus_acceptance.py` 用全组基准规格 `campus-study-design.json` 与 C 线参考实现
   `examples/deliverables/campus-study/` 做**真实靶子**验收：D 独立出题 6 例（5 个 unittest
   命令用例 + 1 个 HTTP 用例，与 C 的自测不同源），并演示「改代码后重建清单」仍被
-  独立验收与记录比对抓到；输出 `report.html` 与 `run_record.json`。
+  独立验收与记录比对抓到；输出 `report.html`、`run_record.json` 与 `ledger_checks.json`。
 
 与 C 线 `delivery/package.py`（T3.1 导出包骨架）的关系：`tests/test_delivery_interop.py`
 验证 `extract_and_verify` 能复验 D 的 `export_package` zip；C 线 `package_zip` 的包也能被
 `verify_package` 解压并跑通验收，但因新增 `package.json` 导致清单根哈希变化，
 记录比对会如实报「根哈希不一致」，不静默放行。
+
+### 7.2 统一运行台账对接（`ledger.py`，T3.4 下游侧）
+
+B 线 `docs/14-run-ledger.md` 给出的下游接口是
+`flow.record_check(receipt, node, *, passed, manifest_hash, evidence)`。D 线提供**可选桥接层**：
+
+- `acceptance_check_args` / `verification_check_args` 是纯函数，把验收/复验报告映射为登记参数：
+  `passed` 取自 `complete`/`ok`，`manifest_hash` 取自交付清单根哈希，`evidence` 是
+  `acceptance.json#<matrix_hash>` / `verification.json#<matrix_hash>`（可附报告绝对路径）。
+- 登记前校验证据的 `artifact_type`、版本与哈希字段，拒绝把「模型说通过」或伪造/过期证据写进台账；
+  未通过的证据仍可如实登记为 `passed=false`。
+- `record_checks(receipt, checks, flow=...)` 只在显式调用时惰性导入 `Workflow`；台账接口
+  未合入的环境给出明确错误，**绝不静默跳过**。`delivery` 核心依赖方向不变（不导入 `orchestration`）。
+- 命令行 `ledger` 支持 `--plan` 从批准版计划提取 `ledger_receipt`，或 `--receipt` 直接给凭据 JSON。
+
+`examples/demo_campus_acceptance.py` 会输出 `ledger_checks.json`（两个节点的检查参数），
+明确标注「登记需 B 线批准版计划的 `ledger_receipt`，演示不伪造审批凭据」。
+`tests/test_delivery_ledger.py` 用可注入的 fake flow 覆盖参数映射、拒绝伪造证据、
+双节点登记与「接口未就绪时明确报错」，因此 D 线测试不依赖 B 线分支是否合入 main。
+
+> 当前状态：桥接与测试已就绪；真实登记需 B 线 `feat/b-run-ledger` 合入 main 后，
+> 由持有 `ledger_receipt` 的批准版计划驱动。返工失效传播仍由 B 线 `Workflow.invalidate` 负责。
 
 ## 8. 需求与验收对应
 
@@ -250,6 +284,7 @@ uv run python examples/demo_campus_acceptance.py --json   # CI 用：临时目�
 | FR-27 规格变更包与测试冻结 | `change_package.py`、`test.md`、`reapprove_package` + `test_delivery_change_package.py` | 已实现 |
 | FR-28 干净目录复验 | `verify.py`、`examples/demo_delivery.py` + `test_delivery_verify.py` | 已实现 |
 | FR-29 验收后篡改拦截 | `verify.py`（差异列表 + 不执行篡改代码）+ `test_delivery_verify.py` | 已实现 |
+| FR-30 返工失效传播（下游侧） | `ledger.py` + CLI `ledger` + `test_delivery_ledger.py` | 桥接已实现，待 B 线台账合入 |
 
 测试计划验收项：
 
@@ -261,6 +296,8 @@ uv run python examples/demo_campus_acceptance.py --json   # CI 用：临时目�
 | AC-10 | 验收后篡改 | `test_delivery_verify.py` 修改/缺失/新增/改清单/改冻结测试/改代码重建清单 共 6 项 |
 | AC-11 | 修复循环不得改测试 | 部分：冻结测试文件哈希校验 + 重新审批；自动修复循环属编码侧 |
 | AC-12 | 零用例/全跳过不算通过 | 矩阵非空校验；`test_acceptance.py::test_command_output_judgement_rejects_zero_or_skipped_tests`（10 组）；静态检测 `assert True` 未做 |
+| AC-22 | 验收执行环境隔离与证据链一致性 | `test_delivery_acceptance.py`（宿主 Python 路径/代理/凭据不泄漏）、`test_delivery_report.py`、`test_delivery_verify.py`（旧包证据被拒） | 已有 |
+| AC-23 | 台账可选桥接（FR-30） | `test_delivery_ledger.py`、`examples/demo_campus_acceptance.py` 产出 `ledger_checks.json` | 已有（真实登记待 B 线合入） |
 
 ## 9. 当前边界与未做项
 
@@ -268,8 +305,9 @@ uv run python examples/demo_campus_acceptance.py --json   # CI 用：临时目�
   配合 `rtm.md`、`acceptance.json`、`verification.json`；未做交互式 Streamlit 页面与
   「一键复验按钮」（复验仍走 `verify` 子命令，避免把展示页写成新的判定入口）。
 - **未做 T5.2 浏览器关键路径 smoke**（P2）：`manual` 用例只记录 `not_run`，不会被自动判定通过。
-- **未联动统一运行台账**（T1.3/T3.4 属 B 线）：变更包的 `revisions` 已记录测试重新审批历史，
-  但规格/计划变更自动失效还需编排层台账配合。
+- **台账联动为可选桥接，待上游合入**：`ledger.py` 与 CLI `ledger`、7 项离线测试已就绪，
+  但真实登记需要 B 线 `feat/b-run-ledger` 合入 main 后提供 `Workflow.record_check` 与
+  `ledger_receipt`；规格/计划变更自动失效仍由 B 线 `Workflow.invalidate` 负责，D 线不代写台账。
 - **未静态识别空断言**（AC-12 部分）：目前只按命令输出与退出码判定 pytest/unittest 有效通过数；
   `assert True` 这类弱断言需人工评审或后续 AST 检查。
 - 静态检查 `assert True` 在个别测试函数里用于夹具（如冻结文件内容），不作为验收结论。

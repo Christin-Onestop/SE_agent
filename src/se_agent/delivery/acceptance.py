@@ -2,7 +2,8 @@
 
 原则（NFR-03/NFR-04）：
 - 先校验交付清单与冻结文件；冻结测试被改动时直接拒绝（需重新审批）。
-- 所有用例在临时工作副本中执行，不修改交付目录，也不向子进程传递模型密钥。
+- 所有用例在临时工作副本中执行，不修改交付目录，也不向子进程传递模型密钥、
+  宿主机 Python 路径/用户站点包或代理设置（离线、可复现）。
 - 只把真实执行且满足断言的用例记为 ``passed``；人工项记为 ``not_run``；
   0 个通过（全跳过、无测试）不算通过。
 """
@@ -35,6 +36,19 @@ MODEL_ENV_KEYS = {
     "DEEPSEEK_API_KEY", "DEEPSEEK_MODEL", "OPENAI_API_KEY", "OPENAI_BASE_URL",
     "MODEL_BASE_URL", "MODEL_API_KEY", "MODEL_NAME",
 }
+# 宿主机 Python 环境会污染 sys.path / 用户站点包，导致验收通过依赖本机装了什么包。
+HOST_PYTHON_ENV_KEYS = {
+    "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE",
+    "PYTHONEXECUTABLE", "PYTHONINSPECT", "PYTHONOPTIMIZE", "PYTHONBREAKPOINT",
+    "VIRTUAL_ENV", "CONDA_PREFIX", "CONDA_DEFAULT_ENV",
+    "GOOGLE_APPLICATION_CREDENTIALS", "AWS_SECRET_ACCESS_KEY",
+}
+SECRET_SUFFIXES = (
+    "_API_KEY", "_APIKEY", "_TOKEN", "_SECRET", "_PASSWORD",
+    "_ACCESS_KEY", "_PRIVATE_KEY", "_CREDENTIALS",
+)
+# 离线验收不允许经代理出网；本机 HTTP 用例也需绕过代理直连 127.0.0.1。
+NO_PROXY_VALUE = "127.0.0.1,localhost,::1"
 
 
 class AcceptanceError(ValueError):
@@ -46,17 +60,26 @@ def _now() -> str:
 
 
 def _clean_env() -> dict[str, str]:
-    """构造离线验收环境：移除模型密钥/端点，固定 UTF-8 且不写字节码。"""
+    """构造离线验收环境：剔除密钥、宿主 Python 路径与代理，固定可复现的运行时。
+
+    交付物应只依赖自身目录与标准库；若宿主机的 ``PYTHONPATH``、用户站点包或虚拟环境
+    泄漏到子进程，同一份交付包在不同机器上会得到不同结论，独立验收就失去意义。
+    """
     env: dict[str, str] = {}
     for key, value in os.environ.items():
         upper = key.upper()
-        if upper in MODEL_ENV_KEYS or upper.endswith(("_API_KEY", "_TOKEN", "_SECRET")):
+        if upper in MODEL_ENV_KEYS or upper in HOST_PYTHON_ENV_KEYS:
+            continue
+        if upper.endswith(SECRET_SUFFIXES) or upper.endswith("_PROXY"):
             continue
         env[key] = value
     env.update({
         "PYTHONIOENCODING": "utf-8",
         "PYTHONUTF8": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+        "PYTHONHASHSEED": "0",
+        "NO_PROXY": NO_PROXY_VALUE,
     })
     return env
 

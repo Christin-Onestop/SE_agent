@@ -20,6 +20,18 @@ from .change_package import load_package
 REPORT_VERSION = "0.1"
 ARTIFACT_TYPE = "delivery_evidence_report"
 
+# 证据必须来自对应产物，且绑定同一个冻结变更包；只比 matrix_hash 会在
+# 「重新审批但矩阵内容恰好不变」时放过旧的验收/复验记录。
+EVIDENCE_ARTIFACTS = {
+    "验收记录": "delivery_acceptance",
+    "RTM 记录": "delivery_rtm",
+    "复验记录": "delivery_verification",
+}
+EVIDENCE_PACKAGE_FIELDS = {
+    "验收记录": "package_hash",
+    "复验记录": "change_package_hash",
+}
+
 STATUS_LABELS = {
     "ok": "通过",
     "failed": "未通过",
@@ -66,7 +78,8 @@ def collect_report(
 ) -> dict[str, Any]:
     """读取冻结包与三类可选证据，返回可序列化、可渲染的报告对象。
 
-    提供的证据必须与冻结矩阵 ``matrix_hash`` 一致，否则直接报错（不展示过期证据）。
+    提供的证据必须与冻结矩阵 ``matrix_hash`` 一致、类型正确且绑定同一个冻结变更包，
+    否则直接报错（不展示过期证据）。
     """
     package = load_package(package_dir)
     matrix = package["matrix"]
@@ -77,8 +90,19 @@ def collect_report(
     for label, report in (
         ("验收记录", acceptance_report), ("RTM 记录", rtm_report), ("复验记录", verification_report),
     ):
-        if report is not None and report.get("matrix_hash") != matrix_hash:
+        if report is None:
+            continue
+        if report.get("matrix_hash") != matrix_hash:
             raise ReportError(f"{label}与当前冻结测试矩阵哈希不一致，须重新生成证据")
+        if report.get("artifact_type") != EVIDENCE_ARTIFACTS[label]:
+            raise ReportError(
+                f"{label}的 artifact_type 不正确（应为 {EVIDENCE_ARTIFACTS[label]}）"
+            )
+        field = EVIDENCE_PACKAGE_FIELDS.get(label)
+        if field is not None and report.get(field) != package["package_hash"]:
+            raise ReportError(
+                f"{label}绑定的冻结变更包与当前不一致（{field}），须重新审批并重跑验收与复验"
+            )
 
     acceptance_ok = acceptance_report is not None and acceptance_report.get("complete") is True
     rtm_ok = rtm_report is not None and rtm_report.get("complete") is True

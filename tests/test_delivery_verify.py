@@ -230,3 +230,26 @@ def test_export_package_rejects_tampered_target(tmp_path):
     (target / "app.py").write_text(BROKEN_APP_SOURCE, encoding="utf-8")
     with pytest.raises(ManifestError, match="哈希校验失败"):
         export_package(target, tmp_path / "out.zip")
+
+
+def test_verify_rejects_stale_acceptance_record_from_reapproved_package(tmp_path):
+    """矩阵哈希相同但变更包已重新审批：旧验收记录必须判为不一致。"""
+    flow = _flow(tmp_path)
+    stale = json.loads(flow["acceptance_path"].read_text(encoding="utf-8"))
+    stale["package_hash"] = "sha256:" + "0" * 64
+    report = verify_package(flow["zip"], flow["package"], recorded_acceptance=stale)
+    assert report["ok"] is False
+    assert report["recorded_acceptance"]["match"] is False
+    assert any("冻结变更包" in item for item in report["recorded_acceptance"]["mismatches"])
+
+
+def test_verify_rejects_acceptance_record_with_wrong_type_or_version(tmp_path):
+    flow = _flow(tmp_path)
+    stale = json.loads(flow["acceptance_path"].read_text(encoding="utf-8"))
+    stale["artifact_type"] = "delivery_evidence_report"
+    stale["acceptance_version"] = "9.9"
+    report = verify_package(flow["zip"], flow["package"], recorded_acceptance=stale)
+    mismatches = report["recorded_acceptance"]["mismatches"]
+    assert report["ok"] is False
+    assert any("artifact_type" in item for item in mismatches)
+    assert any("版本" in item for item in mismatches)

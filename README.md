@@ -24,8 +24,9 @@ SE_agent 是一个本地多 Agent 工作台，把一条软件工程主链路拆�
 | 0 | 项目骨架、团队文档、质量门禁（CI + 离线测试） | 已完成 |
 | 主线一 | 需求生成引擎（多角色论证 / 协商 / 收敛 / 需求规格）+ 讨论面板 | 已迁入 `requirements/` |
 | 主线二 | 任务编排层（规格导入、任务计划与审批、依赖调度、执行证据、人工验收、交接包校验） | 已迁入并改造到 `orchestration/` |
-| 主线三 | 交付验收层：测试冻结与变更包、独立验收、RTM、清单哈希、干净目录复验与篡改拦截 | 已实现 `delivery/`（D 线，145 项离线测试） |
+| 主线三 | 交付验收层：测试冻结与变更包、独立验收、RTM、清单哈希、干净目录复验与篡改拦截 | 已实现 `delivery/`（D 线，158 项离线测试） |
 | 主线三 | 交付证据报告（T4.1 降级：命令行 + 自包含 HTML/JSON 报告） | 已实现 `delivery report` |
+| 主线三 | 统一运行台账下游桥接（T3.4，D 侧） | 已实现 `delivery/ledger.py` + CLI `ledger`（待 B 线台账合入后启用） |
 | 主线三 | 需求层阶段编排与统一运行台账 | 待开始 |
 | 主线三 | 浏览器关键路径 smoke / 跨模型独立审校 | 有余力再做（P2） |
 
@@ -46,7 +47,7 @@ SE_agent 是一个本地多 Agent 工作台，把一条软件工程主链路拆�
 
 ```bash
 uv sync --group dev
-uv run pytest -q          # 当前 145 项离线测试
+uv run pytest -q          # 当前 158 项离线测试
 uv run ruff check .
 ```
 
@@ -77,7 +78,7 @@ uv run python examples/demo_delivery.py --out data/delivery-demo
 # 基准样例实战：用全组基准规格与 C 线参考实现独立出题验收，并产出 report.html
 uv run python examples/demo_campus_acceptance.py --out data/campus-acceptance
 
-# 或分步使用：build-matrix / freeze / accept / rtm / export / verify / reapprove / report
+# 或分步使用：build-matrix / freeze / accept / rtm / export / verify / reapprove / report / ledger
 uv run python -m se_agent.delivery --help
 uv run python -m se_agent.delivery report --package data/campus-acceptance/change_package \
   --acceptance data/campus-acceptance/acceptance/acceptance.json \

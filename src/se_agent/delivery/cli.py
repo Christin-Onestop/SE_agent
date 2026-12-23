@@ -10,6 +10,8 @@
     verify --zip delivery.zip --package pkg --acceptance reports/acceptance/acceptance.json --out reports/verify
     report --package pkg --acceptance reports/acceptance/acceptance.json \
       --rtm reports/rtm.json --verification reports/verify/verification.json --out reports/report.html
+    ledger --receipt approved-plan.json --plan --acceptance reports/acceptance/acceptance.json \
+      --verification reports/verify/verification.json
 """
 
 from __future__ import annotations
@@ -23,6 +25,14 @@ from typing import Any
 from .acceptance import run_acceptance
 from .change_package import create_package, load_package, reapprove_package
 from .common import safe_relative, sha256_file, write_json
+from .ledger import (
+    ACCEPTANCE_NODE,
+    REVERIFY_NODE,
+    acceptance_check_args,
+    load_report,
+    record_checks,
+    verification_check_args,
+)
 from .report import collect_report, write_report_html
 from .rtm import build_rtm, render_rtm_markdown
 from .spec import read_spec
@@ -99,6 +109,13 @@ def _parser() -> argparse.ArgumentParser:
     report.add_argument("--verification", help="verification.json（可选）")
     report.add_argument("--out", required=True, help="输出 HTML 报告路径")
     report.add_argument("--json", help="同时输出机器可读的 JSON 报告")
+
+    ledger = sub.add_parser("ledger", help="把独立验收/复验结论登记到统一运行台账（需台账接口已合入）")
+    ledger.add_argument("--receipt", required=True, help="审批凭据 JSON 或批准版计划 JSON")
+    ledger.add_argument("--plan", action="store_true", help="--receipt 是计划，从中提取 ledger_receipt")
+    ledger.add_argument("--acceptance", help="acceptance.json（可选）")
+    ledger.add_argument("--verification", help="verification.json（可选）")
+    ledger.add_argument("--run-id", help="运行编号（默认取凭据中的 run_id）")
     return parser
 
 
@@ -225,6 +242,28 @@ def _cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_ledger(args: argparse.Namespace) -> int:
+    if not args.acceptance and not args.verification:
+        raise ValueError("至少提供 --acceptance 或 --verification 之一")
+    checks: list[tuple[str, dict[str, Any]]] = []
+    if args.acceptance:
+        report = load_report(args.acceptance, "验收记录")
+        checks.append((
+            ACCEPTANCE_NODE, acceptance_check_args(report, report_path=args.acceptance),
+        ))
+    if args.verification:
+        report = load_report(args.verification, "复验记录")
+        checks.append((
+            REVERIFY_NODE, verification_check_args(report, report_path=args.verification),
+        ))
+    nodes = record_checks(args.receipt, checks, run_id=args.run_id, from_plan=args.plan)
+    print("已登记台账检查：" + "、".join(nodes))
+    for node, kwargs in checks:
+        print(f"  {node}：{'通过' if kwargs['passed'] else '未通过'}，"
+              f"清单 {kwargs['manifest_hash']}，证据 {kwargs['evidence']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     handlers = {
@@ -236,6 +275,7 @@ def main(argv: list[str] | None = None) -> int:
         "export": _cmd_export,
         "verify": _cmd_verify,
         "report": _cmd_report,
+        "ledger": _cmd_ledger,
     }
     try:
         return handlers[args.command](args)

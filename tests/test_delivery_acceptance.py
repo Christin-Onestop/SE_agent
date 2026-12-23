@@ -208,3 +208,54 @@ def test_acceptance_report_written_to_output_dir_has_machine_readable_summary(tm
     assert loaded["matrix_hash"] == report["matrix_hash"]
     assert {case["id"] for case in loaded["cases"]} == {"TC-001", "TC-002", "TC-003"}
     assert SPEC["requirements"][0]["id"] == "R-001"
+
+
+def test_acceptance_isolates_host_python_paths_credentials_and_proxy(tmp_path, monkeypatch):
+    """宿主机的 PYTHONPATH / 用户站点包 / 代理 / 密钥不得泄漏进验收子进程。"""
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "host-packages"))
+    monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "host-venv"))
+    monkeypatch.setenv("PYTHONHOME", str(tmp_path / "host-home"))
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:8080")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:8443")
+    monkeypatch.setenv("ALL_PROXY", "socks5://proxy.invalid:1080")
+    monkeypatch.setenv("NO_PROXY", "proxy.invalid")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "secret")
+    monkeypatch.setenv("CI_DEPLOY_TOKEN", "secret")
+    monkeypatch.setenv("SERVICE_PASSWORD", "secret")
+    monkeypatch.setenv("CUSTOM_CREDENTIALS", "secret")
+    monkeypatch.setenv("PYTHONNOUSERSITE", "")
+    monkeypatch.setenv("PYTHONHASHSEED", "random")
+    target = write_target(tmp_path / "target", with_builder_tests=False)
+    probe = (
+        "import os, sys; "
+        "leaked = [k for k in ('PYTHONPATH','VIRTUAL_ENV','PYTHONHOME','HTTP_PROXY',"
+        "'HTTPS_PROXY','ALL_PROXY','AWS_SECRET_ACCESS_KEY','CI_DEPLOY_TOKEN',"
+        "'SERVICE_PASSWORD','CUSTOM_CREDENTIALS') if os.environ.get(k)]; "
+        "wrong = (os.environ.get('NO_PROXY') != '127.0.0.1,localhost,::1' "
+        "or os.environ.get('PYTHONNOUSERSITE') != '1' "
+        "or os.environ.get('PYTHONHASHSEED') != '0' "
+        "or os.environ.get('PYTHONDONTWRITEBYTECODE') != '1'); "
+        "print('leaked=' + ','.join(leaked) + ' wrong=' + str(wrong)); "
+        "sys.exit(1 if leaked or wrong else 0)"
+    )
+    cases = _single_command_cases([sys.executable, "-c", probe])
+    _, package = make_package(tmp_path / "isolation", cases=cases, with_tests=False)
+    report = run_acceptance(target, package)
+    assert report["cases"][0]["status"] == "passed", report["cases"][0]["output"]
+
+
+def test_acceptance_does_not_inherit_host_pythonpath_module(tmp_path, monkeypatch):
+    """宿主 PYTHONPATH 下的模块在验收子进程中不可导入，避免假通过。"""
+    host = tmp_path / "host-packages"
+    host.mkdir()
+    (host / "host_only_module.py").write_text("VALUE = 1\n", encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(host))
+    target = write_target(tmp_path / "target", with_builder_tests=False)
+    cases = _single_command_cases([
+        sys.executable, "-c",
+        "import importlib.util, sys; "
+        "sys.exit(0 if importlib.util.find_spec('host_only_module') is None else 1)",
+    ])
+    _, package = make_package(tmp_path / "no-shadow", cases=cases, with_tests=False)
+    report = run_acceptance(target, package)
+    assert report["cases"][0]["status"] == "passed", report["cases"][0]["output"]

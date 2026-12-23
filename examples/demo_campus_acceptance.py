@@ -33,6 +33,12 @@ sys.path.insert(0, str(ROOT / "src"))
 from se_agent.delivery.acceptance import run_acceptance  # noqa: E402
 from se_agent.delivery.change_package import create_package  # noqa: E402
 from se_agent.delivery.common import write_json  # noqa: E402
+from se_agent.delivery.ledger import (  # noqa: E402
+    ACCEPTANCE_NODE,
+    REVERIFY_NODE,
+    acceptance_check_args,
+    verification_check_args,
+)
 from se_agent.delivery.manifest import build_manifest, verify_manifest  # noqa: E402
 from se_agent.delivery.report import collect_report, write_report_html  # noqa: E402
 from se_agent.delivery.rtm import build_rtm, render_rtm_markdown  # noqa: E402
@@ -305,6 +311,28 @@ def run(out: Path) -> dict[str, Any]:
     _check(report["overall_ok"], "报告应判定证据链完整")
     write_report_html(report, out / "report.html")
 
+    # 下游台账对接产物：只生成 B 线 Workflow.record_check 需要的检查参数，不伪造审批凭据。
+    # 真实登记由 B 线批准版计划中的 ledger_receipt 驱动（见 docs/14-delivery.md）。
+    ledger_checks = [
+        {
+            "node": ACCEPTANCE_NODE,
+            **acceptance_check_args(
+                acceptance, report_path=out / "acceptance" / "acceptance.json"
+            ),
+        },
+        {
+            "node": REVERIFY_NODE,
+            **verification_check_args(
+                verification, report_path=out / "verify" / "verification.json"
+            ),
+        },
+    ]
+    _check(all(item["passed"] for item in ledger_checks), "台账检查参数应如实记为通过")
+    write_json(out / "ledger_checks.json", {
+        "note": "检查参数；登记需 B 线批准版计划的 ledger_receipt，演示不伪造凭据",
+        "checks": ledger_checks,
+    })
+
     summary = {
         "ok": True,
         "spec": str(SPEC_PATH.relative_to(ROOT)),
@@ -327,6 +355,7 @@ def run(out: Path) -> dict[str, Any]:
             ],
         },
         "report": str(out / "report.html"),
+        "ledger_checks": [item["node"] for item in ledger_checks],
         "out": str(out),
     }
     write_json(out / "run_record.json", summary)
@@ -356,6 +385,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  干净目录复验：通过（{summary['reverified']['passed']}/"
               f"{summary['reverified']['total']} 重跑通过）")
         print(f"  篡改反例：被拦截，失败用例 {summary['tamper_blocked']['failed_cases']}")
+        print(f"  台账检查参数：{', '.join(summary['ledger_checks'])}（登记需 B 线审批凭据）")
         print(f"  产物：{out}")
     return 0
 

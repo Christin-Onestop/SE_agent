@@ -113,3 +113,25 @@ def test_report_shows_failed_verification_details(tmp_path):
     assert "复验未通过：改了一个交付文件" in text
     assert "modified app.py" in text
     assert "证据链不完整" in text
+
+
+def test_report_rejects_evidence_bound_to_another_package(tmp_path):
+    """重新审批后包哈希变化，旧验收/复验记录不得混入证据链。"""
+    paths = _evidence(tmp_path)
+    stale_acceptance = json.loads(paths["acceptance"].read_text(encoding="utf-8"))
+    stale_acceptance["package_hash"] = "sha256:" + "0" * 64
+    with pytest.raises(ReportError, match="冻结变更包与当前不一致"):
+        collect_report(paths["package"], acceptance=stale_acceptance)
+
+    stale_verification = json.loads(paths["verification"].read_text(encoding="utf-8"))
+    stale_verification["change_package_hash"] = "sha256:" + "0" * 64
+    with pytest.raises(ReportError, match="冻结变更包与当前不一致"):
+        collect_report(paths["package"], verification=stale_verification)
+
+
+def test_report_rejects_wrong_artifact_type(tmp_path):
+    paths = _evidence(tmp_path)
+    data = json.loads(paths["verification"].read_text(encoding="utf-8"))
+    data["artifact_type"] = "delivery_acceptance"
+    with pytest.raises(ReportError, match="artifact_type 不正确"):
+        collect_report(paths["package"], verification=data)

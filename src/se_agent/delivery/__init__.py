@@ -14,6 +14,8 @@
 - ``rtm``：需求 → 任务 → 测试 → 证据矩阵与覆盖缺口（FR-26）。
 - ``verify``：确定性 zip、干净目录复验、篡改差异与结论比对（FR-28/29，T3.2/T3.3）。
 - ``report``：交付证据报告（T4.1 降级实现），把冻结包/验收/RTM/复验汇成自包含 HTML。
+- ``ledger``：B 线统一运行台账的**可选桥接层**（T3.4 联动），只在显式调用时惰性导入
+  ``Workflow``，不改变 ``delivery`` 核心不依赖 ``orchestration`` 的方向。
 - ``cli``：``python -m se_agent.delivery`` 命令行入口。
 """
 

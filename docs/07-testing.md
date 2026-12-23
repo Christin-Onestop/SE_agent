@@ -2,7 +2,7 @@
 
 ## 1. 质量目标与当前基线
 
-- 当前（2026-12-23，D 线交付验收层合入后）：22 个测试文件、**145 项离线单元测试全部通过**（Windows 本机全量约 2–4 分钟，包含真实子进程与 HTTP 服务用例）；`ruff check .` 0 问题。其中 D 线新增 66 项：`test_delivery_test_matrix.py` 10、`test_delivery_change_package.py` 6、`test_delivery_acceptance.py` 20、`test_delivery_rtm.py` 7、`test_delivery_verify.py` 10、`test_delivery_cli.py` 3、`test_delivery_tokens.py` 3、`test_delivery_report.py` 5、`test_delivery_interop.py` 2。
+- 当前（2026-12-23，D 线二次完善后）：23 个测试文件、**158 项离线单元测试全部通过**（Windows 本机全量约 2–4 分钟，包含真实子进程与 HTTP 服务用例）；`ruff check .` 0 问题。其中 D 线共 79 项：`test_delivery_test_matrix.py` 10、`test_delivery_change_package.py` 6、`test_delivery_acceptance.py` 22、`test_delivery_rtm.py` 7、`test_delivery_verify.py` 12、`test_delivery_cli.py` 3、`test_delivery_tokens.py` 3、`test_delivery_report.py` 7、`test_delivery_interop.py` 2、`test_delivery_ledger.py` 7。
 - 原有分布：需求层规则 7 项 + 冒烟 4 项；交付清单 11 项；编排层 `test_orchestration_plan.py`（9 例，含参数化）、`test_orchestration_engine.py`（7 项）、`test_orchestration_agent_executor.py`（7 项）、`test_orchestration_contracts.py`（8 项）。
 - 目标：快测（unit）< 60 秒；CI 只跑不依赖真实模型的测试；每次缺陷修复先补一个会先失败、修复后通过的回归用例。
 - 覆盖率：核心规则（聚类、校验、异议、评分、收敛、签署、追踪、计划校验、状态机、证据哈希、冻结测试、验收判定、RTM、复验差异）以“关键分支都有反例”为标准，不追求数字；新增代码优先补测试。
@@ -65,6 +65,8 @@ uv run ruff check .
 | AC-19 | 交付验收隔离与离线 | `test_delivery_acceptance.py` | 验收不改交付目录；子进程无模型密钥；超时与零通过判失败；zip 路径穿越/符号链接被拒 | 已有 |
 | AC-20 | 交付证据报告（M2/M3） | `uv run python -m se_agent.delivery report ...` | 自包含 HTML 汇总冻结包/验收/RTM/复验；未提供的证据显示「未提供」；过期证据被拒；动态文本转义 | 已有（T4.1 降级实现，`test_delivery_report.py`） |
 | AC-21 | 基准样例独立出题验收与导出包互操作（M3） | `examples/demo_campus_acceptance.py`、`test_delivery_interop.py` | 用基准规格与 C 线参考实现跑 6 例独立验收、RTM 6/6、复验通过、重建清单篡改被拦截；C/D 两套导出包共用清单且哈希变化如实报错 | 已有 |
+| AC-22 | 验收执行环境隔离与证据链一致性 | `test_delivery_acceptance.py`（2 项）、`test_delivery_report.py`（2 项）、`test_delivery_verify.py`（2 项） | 宿主 Python 路径/用户站点包/代理/凭据不泄漏、本机 HTTP 不走代理；伪造类型/版本与旧变更包的验收/复验证据被拒 | 已有 |
+| AC-23 | 统一运行台账下游桥接（FR-30） | `test_delivery_ledger.py`、CLI `ledger`、`demo_campus_acceptance.py` 的 `ledger_checks.json` | 验收/复验结论映射为 `record_check` 参数、双节点登记、伪造证据被拒、台账接口未就绪明确报错不静默跳过 | 已有（真实登记待 B 线合入） |
 
 ## 6. 缺陷分级
 

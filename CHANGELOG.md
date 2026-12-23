@@ -21,8 +21,12 @@
 - 冻结测试矩阵支持可移植占位符 ``{python}``（解析为当前解释器）与 ``{port}``（自动分配端口），矩阵不再绑定某台机器的解释器绝对路径，可在 Windows/Ubuntu/CI 间复用。
 - 新增 `delivery/report.py` 与 CLI `report` 子命令（T4.1 降级实现）：汇总冻结包、独立验收、RTM 与复验结论为自包含 HTML/JSON 证据报告；未提供的证据显示「未提供」，证据与矩阵哈希不一致直接拒绝，所有动态文本做 HTML 转义。
 - 新增 `examples/demo_delivery.py`（最小示例项目：冻结测试 → 独立验收 → RTM → 导出 → 干净目录复验 → 篡改拦截）与 `examples/demo_campus_acceptance.py`（基准样例实战：用 `campus-study-design.json` 与 C 线参考实现做 D 独立出题验收，含「改代码后重建清单」反例与 `report.html`）；CI 中运行两者临时目录版本。
-- 新增 66 项交付验收层测试与共用夹具 `tests/delivery_helpers.py`；`tests/test_delivery_change_package.py` 为变更包测试（与 C 线 `tests/test_delivery_package.py` 区分），`tests/test_delivery_interop.py` 验证 C 线 `package.py` 与 D 线 `verify.py` 共用清单的互操作与哈希变化诚实边界。
+- 新增 66 项交付验收层测试（二次完善后再增 13 项，共 79 项）与共用夹具 `tests/delivery_helpers.py`；`tests/test_delivery_change_package.py` 为变更包测试（与 C 线 `tests/test_delivery_package.py` 区分），`tests/test_delivery_interop.py` 验证 C 线 `package.py` 与 D 线 `verify.py` 共用清单的互操作与哈希变化诚实边界。
 - 新增 CLI 入口 `se-agent-delivery`（等价 `python -m se_agent.delivery`）。
+- 独立验收执行环境隔离加固（`delivery/acceptance.py`）：子进程剔除宿主 `PYTHONPATH`/`PYTHONHOME`/`VIRTUAL_ENV`、用户站点包、代理与各类凭据变量，固定 `PYTHONNOUSERSITE=1`、`PYTHONHASHSEED=0`、`NO_PROXY=127.0.0.1,localhost,::1`，同一交付包跨机器验收可复现（NFR-05/NFR-09）。
+- 证据链一致性收紧：`verify._compare_recorded` 与 `report.collect_report` 除 `matrix_hash` 外，还校验证据类型/版本与绑定字段（验收 `package_hash`、复验 `change_package_hash`），重新审批后的旧证据不再被当作当前证据。
+- 新增 `delivery/ledger.py` 与 CLI `ledger`（T3.4 下游侧可选桥接）：按 B 线 `Workflow.record_check` 接口把独立验收/干净复验结论映射为 `passed`/`manifest_hash`/`evidence`，接口未合入时明确报错、不静默跳过；`delivery` 核心仍不导入 `orchestration`。
+- `examples/demo_campus_acceptance.py` 增加 `ledger_checks.json` 产物（两个节点的登记参数，不伪造审批凭据）；新增 `tests/test_delivery_ledger.py` 7 项与隔离/一致性反例共 13 项测试。
 
 - 已批准计划支持独立试跑与失败恢复，保留已校验的产物，试跑结果和人工验收分开记录。
 
@@ -40,7 +44,7 @@
 - 编排层文案/环境变量改为 `SE_agent` 命名（`SE_AGENT_SAMPLE_SPEC`、`SE_AGENT_DATA_DIR`、`SE_AGENT_DASHBOARD_URL`）；审批库改为 `data/plan-approvals.sqlite3`。
 - 看板 `--plan` 改为必填；移除硬编码的 todo 案例标签，改用计划中的任务名与验收条件；证据中的 `executor` 改为如实记录配置模型名。
 - 同步更新 README、架构、需求、契约、计划、测试、规范、风险与迁移文档。
-- 离线测试从 11 项增至 145 项（编排层 42 项 + 交付清单/编码/导出包等 37 项 + 交付验收层 66 项）。
+- 离线测试从 11 项增至 158 项（编排层 42 项 + 交付清单/编码/导出包等 37 项 + 交付验收层 79 项），23 个测试文件。
 - CI 增加 Ubuntu 与 Windows 矩阵，并在测试后运行两个交付验收离线演示。
 
 ### Removed

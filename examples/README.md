@@ -95,12 +95,13 @@ uv run python examples/demo_campus_acceptance.py --json   # 单行运行记录�
   从基准规格的验收条件推导，与 C 的 `tests/test_campus_study_reference.py` 不同源；
 - 演示覆盖「改代码后重建清单」的篡改反例：清单自洽也不能掩盖验收与记录比对失败；
 - 产物含 `test_matrix.json`、`plan.json`、`change_package/`、`acceptance/`、`rtm.json`/`rtm.md`、
-  `delivery.zip`、`verify/verification.json`、`tamper/`、`report.html` 与 `run_record.json`；
+  `delivery.zip`、`verify/verification.json`、`tamper/`、`report.html`、`run_record.json` 与
+  `ledger_checks.json`（B 线台账 `record_check` 的两个节点参数，不伪造审批凭据）；
 - `report.html` 由 `python -m se_agent.delivery report` 同款逻辑生成（T4.1 降级实现），
   自包含、无外部资源，未提供的证据显示「未提供」，说明见 [14-delivery.md](../docs/14-delivery.md)。
 
 分步命令行（`build-matrix` / `freeze` / `accept` / `rtm` / `export` / `verify` / `reapprove` /
-`report`）见 `python -m se_agent.delivery --help` 与文档第 7 节。
+`report` / `ledger`）见 `python -m se_agent.delivery --help` 与文档第 7 节。
 
 规划中的示例（M1 完成时补齐）：
 

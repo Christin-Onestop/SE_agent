@@ -104,10 +104,13 @@ flowchart TD
 | `rtm.py` | 需求 → 模块 → 任务 → 测试 → 证据矩阵与 P0 缺口 | `build_rtm`、`render_rtm_markdown`、`RTMError` | 已实现（T2.5，D） |
 | `verify.py` | 确定性 zip、干净目录复验、篡改差异与验收记录比对 | `export_package`、`verify_package`、`VerificationError` | 已实现（T3.2/T3.3，D） |
 | `report.py` | 交付证据报告：汇总冻结包/验收/RTM/复验为自包含 HTML（T4.1 降级） | `collect_report`、`render_evidence_html`、`write_report_html` | 已实现（D） |
+| `ledger.py` | 统一运行台账可选桥接：验收/复验结论 → `Workflow.record_check` 参数 | `acceptance_check_args`、`verification_check_args`、`record_checks`、`LedgerError` | 已实现（T3.4 下游侧，D；真实登记待 B 线合入） |
 | `cli.py` / `__main__.py` | 命令行入口 `python -m se_agent.delivery` | `main` | 已实现（D） |
 
 依赖方向：`delivery` 只依赖标准库与同层模块，**不导入** `orchestration`、`requirements`、
 `core`；作为上游契约的下游消费者，只读契约 JSON 与文件系统，不改编排层内部状态。
+唯一例外是 `ledger.py` 这个**可选桥接层**：只在 `record_checks` 显式调用且未注入 `flow` 时
+惰性导入 `Workflow`，接口未就绪即抛错、绝不静默跳过；核心交付模块均不经过它。
 `package.py`（C 线导出包骨架）与 `verify.py`（D 线完整复验）都用 `manifest.json` 作为
 比对基准：前者打包与解压复验，后者额外校验冻结文件、重跑验收并与原记录比对。
 不变量与验收规则见 [14-delivery.md](14-delivery.md)。
