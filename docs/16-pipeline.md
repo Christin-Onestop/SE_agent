@@ -35,8 +35,38 @@ flowchart LR
 | `record.py` | 证据链：JSONL 只追加写入、回放、摘要、篡改检测 | `RunRecord`、`RunStep`、`content_hash` |
 | `gates.py` | 阶段定义、门禁判定、依赖校验与拓扑排序 | `Stage`、`StageGate`、`GateResult` |
 | `stages.py` | 三阶段桥接：调用 requirements/orchestration/delivery 的能力 | `default_stages`、`requirements_run/gate` 等 |
+| `requirements_engine.py` | 需求论证引擎：idea 经多角色论证收敛为设计规格 | `RequirementsEngine`、`RequirementsError` |
 | `pipeline.py` | 调度主体：执行阶段、门禁、断点续跑 | `Pipeline`、`PipelineState` |
 | `cli.py` | 命令行入口 | `run` / `resume` / `replay` |
+
+## 3.1 需求论证引擎（从 idea 生成规格）
+
+`RequirementsEngine` 把一句话想法经多角色论证收敛为 `DesignSpecification`，
+复用 `requirements` 层的规则函数与 `core` 的 `Store` / `ModelRunner`，把原仓库
+3000+ 行的状态机收敛为一条可离线验证的主线：
+
+```mermaid
+flowchart LR
+    A[idea] --> B[frame<br/>框定目标/约束]
+    B --> C[problem_explore<br/>四角色问题视角]
+    C --> D[problem_definition]
+    D --> E[diverge<br/>四角色发散候选]
+    E --> F[cluster + synthesize<br/>去重合并]
+    F --> G[shortlist + critique<br/>批判与异议]
+    G --> H[respond + score<br/>回应与评分]
+    H --> I[select + draft<br/>选择方案]
+    I --> J[signoff<br/>多角色签署]
+    J --> K[requirements_spec<br/>产出 DesignSpecification]
+```
+
+关键不变量：
+
+- 模型调用在 `mode="mock"` 时由 `core/mock.py` 提供固定场景，可离线端到端跑通；
+  真实模型只需配置 `DEEPSEEK_API_KEY`。
+- 收敛判定由 `DeliberationController.evaluate` 完成；不达标时返回
+  `ConvergenceResult` 并停在 `partial`，**不伪造「已收敛」**。
+- 产出规格前必须通过 `scope_contract.validate_content` 校验；签核通过后把选中的
+  设计决策标为 `approved`，供 `traceability` 溯源。
 
 ## 4. 证据链不变量
 
@@ -84,10 +114,20 @@ state = p.run(spec_path="examples/specs/campus-study-design.json",
 assert state.finished
 ```
 
+从一句话想法论证生成规格（`mode="mock"` 可离线跑通 requirements 阶段）：
+
+```python
+from se_agent.pipeline.requirements_engine import RequirementsEngine
+
+engine = RequirementsEngine("data")
+outcome = engine.run("做一个校园自习空间查询的网页工具")
+spec = outcome["spec"]  # DesignSpecification
+```
+
 ## 6. 已知限制与后续工作
 
-1. **需求生成仍依赖人工提供规格**：`requirements` 阶段目前是「载入并校验规格」，尚未把 `requirements/` 层的黑板驱动多角色论证循环（`DeliberationController` 等）接成可自动产出规格的节点；从 `idea` 到 `DesignSpecification` 的完整自动生成仍是缺口，需后续把 `core/models.py` 的 `ModelRunner` 与黑板生命周期接进该阶段。
-2. **编排阶段默认走已有计划**：`orchestration` 阶段优先载入 `plan`/`plan_path`，仅在无计划时调 `quality_decompose`（需要模型）；模型分解端到端未在本轮跑通，只验证了离线计划校验。
+1. **论证循环为最小主线**：`RequirementsEngine` 复用了 `requirements` 层核心函数，实现了 idea → 规格的完整主线，但尚未接入原仓库的高级机制（funnel 漏斗收敛、`decision_policy` 决策策略、`trade_study` 评分反馈、`assumption_review` 假设复核等）；这些可在真实模型下按需补全。
+2. **编排阶段默认走已有计划**：`orchestration` 阶段优先载入 `plan`/`plan_path`，仅在无计划时调 `quality_decompose`（走 `orchestration/agent.py` 直接读密钥，不走 `ModelRunner` 的 mock）；模型分解端到端未在本轮跑通，只验证了离线计划校验。
 3. **未做整合界面**：暂未做对应原仓库 `app.py` 的顶层 Streamlit 整合界面，各阶段仍走各自入口（`spec_ui.py`、`dashboard.py`、`delivery/cli.py`）。
 4. **证据链为文件级**：`run-record.jsonl` 记录的是步骤级摘要，未纳入 `core/storage.py` 的 SQLite 运行底座；后续可考虑统一到 `Store` 的活动记录，避免两套持久化。
 

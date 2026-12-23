@@ -82,12 +82,23 @@ def test_full_pipeline_runs_three_stages(tmp_path):
     assert state.failed_stage is None
 
 
-def test_pipeline_stops_at_missing_spec(tmp_path):
-    p = Pipeline("t-nospec", stages=default_stages(), data_dir=tmp_path / "data")
-    state = p.run(idea="一个没有规格的想法")
+def test_pipeline_stops_at_no_spec_and_no_idea(tmp_path):
+    p = Pipeline("t-empty", stages=default_stages(), data_dir=tmp_path / "data")
+    state = p.run()
     assert state.finished is False
     assert state.failed_stage == "requirements"
     assert "设计规格" in (state.failure_reason or "")
+
+
+def test_pipeline_generates_spec_from_idea(tmp_path):
+    p = Pipeline("t-idea", stages=default_stages(), data_dir=tmp_path / "data")
+    state = p.run(idea="做一个校园自习空间查询的网页工具")
+    # requirements 阶段从 idea 论证生成规格并过门禁；
+    # orchestration 因无计划且无模型密钥而失败，是预期边界。
+    assert "requirements" in state.stages_completed
+    summary = state.results["requirements"]["summary"]
+    assert summary["requirements"] > 0
+    assert summary["generated_from_idea"]
 
 
 def test_pipeline_stops_at_invalid_plan(tmp_path):

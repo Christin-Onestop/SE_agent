@@ -35,12 +35,15 @@ from .gates import GateResult, Stage
 # ---------------------------------------------------------------------------
 
 def requirements_run(context: dict[str, Any]) -> dict[str, Any]:
-    """载入或校验设计规格，产出可交接的规格字典。
+    """载入、校验或论证生成设计规格，产出可交接的规格字典。
 
     输入（context 中）：
     - ``spec``：规格 JSON 字符串 / 对象，或
     - ``spec_path``：磁盘上的规格文件路径，或
-    - ``idea``：一句话想法（仅当无 spec 时，作为占位说明，不生成规格）。
+    - ``idea``：一句话想法（无现成规格时，由需求论证引擎生成规格）。
+
+    从 ``idea`` 论证时，引擎走「frame → 多角色发散/批判 → 评分/选择 → 签核 →
+    设计规格」的最小闭环；``mode="mock"`` 下可离线跑通，真实模型需配置密钥。
     """
     spec = context.get("spec")
     spec_path = context.get("spec_path")
@@ -53,11 +56,23 @@ def requirements_run(context: dict[str, Any]) -> dict[str, Any]:
             data = validate_design_spec(spec)
         else:
             data = parse_design_spec(spec)
+    elif idea:
+        # 无现成规格，但有想法：调用需求论证引擎从 idea 生成规格。
+        from se_agent.pipeline.requirements_engine import RequirementsEngine
+
+        data_dir = context.get("data_dir", "data")
+        engine = RequirementsEngine(data_dir)
+        outcome = engine.run(idea)
+        spec_obj = outcome["spec"]
+        data = parse_design_spec(
+            json.dumps(spec_obj.model_dump(mode="json"), ensure_ascii=False)
+        )
+        data["_engine_run_id"] = outcome["run_id"]
     else:
-        # 无规格输入：记录想法，产出空规格占位，交由门禁判定是否可继续。
+        # 既无规格也无想法：交由门禁判定是否可继续。
         return {
             "summary": {"spec_id": None, "title": None, "requirements": 0,
-                        "note": f"仅收到想法，未提供设计规格：{idea}"},
+                        "note": "未提供设计规格，也未提供想法"},
             "spec": None,
             "checks": [],
         }
@@ -68,13 +83,15 @@ def requirements_run(context: dict[str, Any]) -> dict[str, Any]:
         "requirements": len(data.get("requirements", [])),
         "modules": len(data.get("modules", [])),
     }
+    if data.get("_engine_run_id"):
+        summary["generated_from_idea"] = data["_engine_run_id"]
     return {"summary": summary, "spec": data, "checks": []}
 
 
 def requirements_gate(context: dict[str, Any], result: dict[str, Any]) -> GateResult:
     spec = result.get("spec")
     if spec is None:
-        return GateResult.blocked("缺少可交接的设计规格（请提供 spec 或 spec_path）")
+        return GateResult.blocked("缺少可交接的设计规格（请提供 spec / spec_path 或 idea）")
     try:
         validate_design_spec(spec)
     except ContractError as exc:
