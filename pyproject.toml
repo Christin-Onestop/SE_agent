@@ -5,12 +5,12 @@ description = "本地多 Agent 需求论证、任务编排与可信交付工作�
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [
+    "fastapi>=0.115,<1",
     "langgraph>=1,<2",
     "openai>=2,<3",
     "pydantic>=2,<3",
     "python-dotenv>=1,<2",
     "pyyaml>=6,<7",
-    "streamlit>=1.40",
 ]
 
 [dependency-groups]
@@ -23,7 +23,7 @@ dev = [
 se-agent-orchestration = "se_agent.orchestration.cli:main"
 se-agent-delivery = "se_agent.delivery.cli:main"
 se-agent-pipeline = "se_agent.pipeline.cli:main"
-se-agent-app = "se_agent.__main__:main"
+se-agent-flow = "se_agent.flow.server:main"
 
 [build-system]
 requires = ["hatchling>=1.27,<2"]

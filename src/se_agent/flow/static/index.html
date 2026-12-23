@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SE_agent · 三主线一条龙</title>
+<style>
+  :root {
+    --bg: #f6f7fb;
+    --card: #ffffff;
+    --border: #e3e6ee;
+    --text: #1f2430;
+    --muted: #6b7280;
+    --primary: #3b6ef6;
+    --success: #16a34a;
+    --warn: #d97706;
+    --danger: #dc2626;
+    --done: #16a34a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.6;
+  }
+  header {
+    background: var(--card); border-bottom: 1px solid var(--border);
+    padding: 20px 28px; position: sticky; top: 0; z-index: 10;
+  }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .wrap { max-width: 960px; margin: 24px auto; padding: 0 20px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 20px 24px; margin-bottom: 16px;
+  }
+  .new-flow textarea {
+    width: 100%; min-height: 72px; border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; font-size: 14px; font-family: inherit; resize: vertical;
+  }
+  .new-flow input { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+  .btn {
+    display: inline-block; border: none; border-radius: 8px; padding: 9px 18px;
+    font-size: 14px; cursor: pointer; background: var(--primary); color: #fff; margin-top: 10px;
+  }
+  .btn:hover { opacity: .92; }
+  .btn.ghost { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
+  .btn.success { background: var(--success); }
+  .btn.warn { background: var(--warn); }
+  .btn.danger { background: var(--danger); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  /* 进度条 */
+  .stepper { display: flex; align-items: center; gap: 6px; margin: 8px 0 20px; }
+  .step {
+    flex: 1; text-align: center; padding: 10px 6px; border-radius: 8px; font-size: 13px;
+    background: var(--card); border: 1px solid var(--border); position: relative;
+  }
+  .step .num {
+    display: inline-flex; width: 22px; height: 22px; border-radius: 50%; align-items: center;
+    justify-content: center; background: var(--border); color: var(--muted); margin-right: 6px; font-size: 12px;
+  }
+  .step.active { border-color: var(--primary); background: #eef3ff; }
+  .step.active .num { background: var(--primary); color: #fff; }
+  .step.done { border-color: var(--done); background: #eafaf0; }
+  .step.done .num { background: var(--done); color: #fff; }
+  .step.failed { border-color: var(--danger); background: #fdecec; }
+  .step.failed .num { background: var(--danger); color: #fff; }
+  .arrow { color: var(--muted); }
+  /* 阶段卡片 */
+  .stage-card { border-left: 4px solid var(--border); }
+  .stage-card.active { border-left-color: var(--primary); }
+  .stage-card.done { border-left-color: var(--done); }
+  .stage-card.failed { border-left-color: var(--danger); }
+  .stage-head { display: flex; align-items: center; justify-content: space-between; }
+  .badge {
+    font-size: 12px; padding: 2px 10px; border-radius: 20px; background: var(--border); color: var(--muted);
+  }
+  .badge.awaiting_review { background: #fff3e0; color: var(--warn); }
+  .badge.approved { background: #eafaf0; color: var(--done); }
+  .badge.failed { background: #fdecec; color: var(--danger); }
+  .badge.running { background: #eef3ff; color: var(--primary); }
+  .badge.pending { background: #f1f2f6; color: var(--muted); }
+  .summary { font-size: 13px; color: var(--muted); margin: 8px 0; }
+  .summary code { background: #f1f2f6; padding: 1px 6px; border-radius: 4px; }
+  textarea.artifact {
+    width: 100%; min-height: 260px; border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    font-size: 12px; line-height: 1.5; resize: vertical;
+  }
+  pre.artifact {
+    background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 14px;
+    font-size: 12px; overflow: auto; max-height: 400px; line-height: 1.5;
+  }
+  .actions { margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .review-log { font-size: 13px; }
+  .review-log .item { padding: 6px 0; border-bottom: 1px dashed var(--border); }
+  .muted { color: var(--muted); }
+  .error { background: #fdecec; color: var(--danger); padding: 10px 14px; border-radius: 8px; margin: 8px 0; }
+  .hint { font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>SE_agent · 三主线一条龙</h1>
+  <p>想法 → 需求论证 → <b>人工检查</b> → 任务编排 → <b>人工检查</b> → 交付验收 → <b>人工检查</b> → 完成</p>
+</header>
+
+<div class="wrap">
+  <div class="card new-flow">
+    <h3>新建流程</h3>
+    <textarea id="idea" placeholder="输入一句话想法，例如：做一个校园学习助手"></textarea>
+    <input id="name" placeholder="任务名称（选填）">
+    <button class="btn" onclick="createFlow()">创建流程</button>
+  </div>
+
+  <div id="flowArea" style="display:none;">
+    <div class="card">
+      <div class="stepper" id="stepper"></div>
+      <div class="muted">流程 ID：<code id="flowId"></code></div>
+    </div>
+    <div id="stages"></div>
+    <div class="card">
+      <h3>检查记录</h3>
+      <div class="review-log" id="reviews"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const STAGES = [
+  { key: "requirements", label: "需求论证" },
+  { key: "orchestration", label: "任务编排" },
+  { key: "delivery", label: "交付验收" },
+];
+let currentFlowId = null;
+let editingStage = null; // 正在编辑的阶段 key
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...opts,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+async function createFlow() {
+  const idea = document.getElementById("idea").value.trim();
+  const name = document.getElementById("name").value.trim();
+  if (!idea) { alert("请输入想法"); return; }
+  const flow = await api("/api/flows", {
+    method: "POST",
+    body: JSON.stringify({ idea, name }),
+  });
+  currentFlowId = flow.flow_id;
+  document.getElementById("flowArea").style.display = "block";
+  await refresh();
+}
+
+async function refresh() {
+  if (!currentFlowId) return;
+  const data = await api(`/api/flows/${currentFlowId}`);
+  render(data);
+}
+
+function stageOrder(stageKey) {
+  return STAGES.findIndex(s => s.key === stageKey);
+}
+
+function render(data) {
+  const flow = data.flow;
+  document.getElementById("flowId").textContent = currentFlowId;
+
+  // 进度条
+  const stepper = document.getElementById("stepper");
+  stepper.innerHTML = "";
+  const currentIdx = stageOrder(flow.current_stage);
+  const flowDone = flow.status === "done";
+  STAGES.forEach((s, i) => {
+    const st = data.stages[s.key];
+    let cls = "";
+    if (flowDone || (st && st.status === "approved")) cls = "done";
+    else if (i === currentIdx) cls = "active";
+    if (st && st.status === "failed") cls = "failed";
+    const arrow = i < STAGES.length - 1 ? '<span class="arrow">→</span>' : "";
+    stepper.innerHTML += `<div class="step ${cls}"><span class="num">${i + 1}</span>${s.label}</div>${arrow}`;
+  });
+
+  // 阶段卡片
+  const stagesEl = document.getElementById("stages");
+  stagesEl.innerHTML = "";
+  STAGES.forEach((s) => {
+    const st = data.stages[s.key];
+    const el = document.createElement("div");
+    el.className = `card stage-card ${stageCls(st)}`;
+    el.innerHTML = stageHtml(s, st, data);
+    stagesEl.appendChild(el);
+    // 绑定事件
+    el.querySelectorAll("[data-action]").forEach((btn) => {
+      btn.onclick = () => handleAction(btn.dataset.action, s.key);
+    });
+  });
+
+  // 检查记录
+  const reviewsEl = document.getElementById("reviews");
+  if (!data.reviews.length) {
+    reviewsEl.innerHTML = '<div class="muted">暂无检查记录</div>';
+  } else {
+    reviewsEl.innerHTML = data.reviews.map((r) => {
+      const actionLabel = { approve: "批准", edit: "编辑后批准", reject: "驳回" }[r.action] || r.action;
+      return `<div class="item"><b>${stageLabel(r.stage)}</b> · ${actionLabel}` +
+        (r.reviewer ? ` · ${escapeHtml(r.reviewer)}` : "") +
+        (r.comment ? `<br><span class="muted">${escapeHtml(r.comment)}</span>` : "") +
+        `</div>`;
+    }).join("");
+  }
+}
+
+function stageLabel(key) {
+  return STAGES.find(s => s.key === key).label;
+}
+
+function stageCls(st) {
+  if (!st) return "";
+  if (st.status === "approved") return "done";
+  if (st.status === "awaiting_review" || st.status === "running") return "active";
+  if (st.status === "failed") return "failed";
+  return "";
+}
+
+function stageHtml(s, st, data) {
+  const flow = data.flow;
+  const isCurrent = flow.current_stage === s.key && flow.status !== "done";
+  const status = st ? st.status : "pending";
+  const badge = `<span class="badge ${status}">${statusLabel(status)}</span>`;
+  let body = "";
+
+  if (!st || status === "pending") {
+    body = `<div class="muted">尚未开始。</div>`;
+  } else if (status === "failed") {
+    body = `<div class="error">执行失败：${escapeHtml(st.error || "未知错误")}</div>`;
+  } else if (st.artifact) {
+    // 编辑模式
+    if (editingStage === s.key) {
+      body = `<textarea class="artifact" id="edit-${s.key}">${escapeHtml(JSON.stringify(st.artifact, null, 2))}</textarea>
+        <div class="hint">编辑 JSON 后提交，会重新校验；不通过则无法批准。</div>`;
+    } else {
+      body = `<pre class="artifact">${escapeHtml(JSON.stringify(st.artifact, null, 2))}</pre>`;
+    }
+  }
+
+  // 摘要
+  let summaryHtml = "";
+  if (st && st.artifact) {
+    const a = st.artifact;
+    if (s.key === "requirements") {
+      summaryHtml = `<div class="summary">规格 <code>${a.spec?.spec_id || "—"}</code> · 需求 ${a.requirements?.length || 0} 条 · 模块 ${a.modules?.length || 0} 个</div>`;
+    } else if (s.key === "orchestration") {
+      summaryHtml = `<div class="summary">计划 <code>${a.plan_id || "—"}</code> · 任务 ${a.tasks?.length || 0} 个 · 需求 ${a.requirement_ids?.length || 0} 条</div>`;
+    } else if (s.key === "delivery") {
+      summaryHtml = `<div class="summary">矩阵哈希 <code>${a.matrix?.matrix_hash?.slice(0, 16) || "—"}</code> · 用例 ${a.matrix?.cases?.length || 0} 个 · RTM 完整 ${a.rtm?.complete ? "✅" : "❌"}</div>`;
+    }
+  }
+
+  // 动作按钮
+  let actions = "";
+  if (isCurrent && status === "awaiting_review") {
+    if (editingStage === s.key) {
+      actions = `<div class="actions">
+        <button class="btn success" data-action="submit-edit">提交编辑并批准</button>
+        <button class="btn ghost" data-action="cancel-edit">取消</button>
+      </div>`;
+    } else {
+      actions = `<div class="actions">
+        <button class="btn success" data-action="approve">批准，进入下一条线</button>
+        <button class="btn ghost" data-action="start-edit">编辑产物</button>
+        <button class="btn danger" data-action="reject">驳回</button>
+      </div>`;
+    }
+  } else if (isCurrent && (status === "pending" || status === "failed")) {
+    actions = `<div class="actions"><button class="btn" data-action="advance">${status === "failed" ? "重跑本线" : "开始本线"}</button></div>`;
+  } else if (st && st.status === "approved") {
+    actions = `<div class="muted">已批准。</div>`;
+  }
+
+  return `<div class="stage-head"><h3>${STAGES.find(x => x.key === s.key).label}</h3>${badge}</div>
+    ${summaryHtml}
+    ${body}
+    ${actions}`;
+}
+
+function statusLabel(status) {
+  return {
+    pending: "待开始", running: "执行中", awaiting_review: "待人工检查",
+    approved: "已批准", failed: "失败",
+  }[status] || status;
+}
+
+async function handleAction(action, stage) {
+  try {
+    if (action === "advance") {
+      await api(`/api/flows/${currentFlowId}/advance`, { method: "POST", body: "{}" });
+    } else if (action === "approve") {
+      const comment = prompt("检查意见（选填）：") || "";
+      await api(`/api/flows/${currentFlowId}/approve`, {
+        method: "POST", body: JSON.stringify({ reviewer: "人工", comment }),
+      });
+    } else if (action === "reject") {
+      const comment = prompt("驳回理由（必填）：");
+      if (!comment) return;
+      await api(`/api/flows/${currentFlowId}/reject`, {
+        method: "POST", body: JSON.stringify({ reviewer: "人工", comment }),
+      });
+    } else if (action === "start-edit") {
+      editingStage = stage;
+    } else if (action === "cancel-edit") {
+      editingStage = null;
+    } else if (action === "submit-edit") {
+      const raw = document.getElementById(`edit-${stage}`).value;
+      let artifact;
+      try { artifact = JSON.parse(raw); } catch (e) { alert("JSON 格式错误：" + e.message); return; }
+      await api(`/api/flows/${currentFlowId}/edit`, {
+        method: "POST", body: JSON.stringify({ artifact, reviewer: "人工", comment: "编辑产物后批准" }),
+      });
+      editingStage = null;
+    }
+    await refresh();
+  } catch (err) {
+    alert(err.message);
+    await refresh();
+  }
+}
+
+function escapeHtml(str) {
+  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+</script>
+</body>
+</html>
