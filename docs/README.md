@@ -20,6 +20,7 @@
 | 12 | [12-handoff-contract.md](12-handoff-contract.md) | 规格与交接包 0.1 契约（人类可读版） | 开发、下游验收 |
 | 13 | [13-sample-baseline.md](13-sample-baseline.md) | 全组开发基准样例规格与三线并行分工说明 | B、C、D |
 | 14 | [14-delivery.md](14-delivery.md) | 交付与独立验收：测试冻结、变更包、验收、RTM、干净目录复验与篡改拦截 | 开发、测试 |
+| 15 | [15-run-ledger.md](15-run-ledger.md) | 统一运行台账：审批入口、返工失效与中断恢复 | B、A、D |
 | 16 | [16-c-to-d-handoff.md](16-c-to-d-handoff.md) | C→D 交接说明：交付层地基与独立验收接口 | D、C |
 
 ## 其他目录
