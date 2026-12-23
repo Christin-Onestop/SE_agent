@@ -88,10 +88,11 @@ uv run python -m se_agent.delivery report --package data/campus-acceptance/chang
 
 说明见 [docs/14-delivery.md](docs/14-delivery.md)。
 
-### 顶层整合界面（三主线一条龙，传统前后端）
+### 顶层整合界面 Crucible（三主线一条龙，传统前后端）
 
-三条主线串成**一条线性流程**，每完成一条线就停下等人工检查（可批准 / 编辑后重跑 / 驳回），
-再继续下一条线。后端 FastAPI + 前端单页 HTML/JS + SQLite 持久化：
+产品名 **Crucible（熔炉）**——把想法熔炼成可信交付的软件。三条主线串成**一条线性流程**，
+每完成一条线就停下等人工检查（可批准 / 编辑后重跑 / 驳回），再继续下一条线。
+后端 FastAPI + 前端单页 HTML/JS（Linear 风格深色主题）+ SQLite 持久化：
 
 ```bash
 # 启动后端（默认 mock 模式，离线可跑通），浏览器打开 http://127.0.0.1:8511
@@ -101,6 +102,8 @@ uv run python -m se_agent.flow
 ```
 
 流程：`需求论证 → [人工检查] → 任务编排 → [人工检查] → 交付验收 → [人工检查] → 完成`。
+三线产物以结构化卡片/表格/追踪矩阵可视化（规格清单、任务分解表、测试矩阵与 RTM），
+并保留「查看/编辑原始 JSON」入口以便人工改动。
 接口文档见 `/docs`（Swagger）。真实模型调用需在项目根复制 `.env.example` 为 `.env` 并填写密钥；
 离线 mock 不需要密钥。**不要把 `.env` 或任何真实密钥提交到仓库。**
 

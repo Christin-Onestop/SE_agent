@@ -33,7 +33,7 @@ _ROOT = Path(__file__).resolve().parents[3]  # 仓库根
 DATA_DIR = os.environ.get("SE_AGENT_DATA_DIR", str(_ROOT / "data"))
 MODE = os.environ.get("SE_AGENT_MODE", "mock")
 
-app = FastAPI(title="SE_agent · 三主线一条龙", version="0.1.0")
+app = FastAPI(title="Crucible · 从想法到交付", version="0.1.0")
 
 # 单例：流程存储 + 引擎。
 _store = FlowStore(Path(DATA_DIR) / "flow.sqlite3")

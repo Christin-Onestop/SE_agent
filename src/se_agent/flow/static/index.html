@@ -3,123 +3,298 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SE_agent · 三主线一条龙</title>
+<title>Crucible · 从想法到交付</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;510;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #f6f7fb;
-    --card: #ffffff;
-    --border: #e3e6ee;
-    --text: #1f2430;
-    --muted: #6b7280;
-    --primary: #3b6ef6;
-    --success: #16a34a;
-    --warn: #d97706;
-    --danger: #dc2626;
-    --done: #16a34a;
+    /* 画布与表面（近黑分层） */
+    --canvas: #08090a;
+    --panel: #0f1011;
+    --surface: #141517;
+    --surface-2: #1a1b1e;
+    --hover: #232428;
+    /* 文字阶梯 */
+    --ink: #f7f8f8;
+    --ink-2: #d0d6e0;
+    --muted: #9aa0aa;
+    --faint: #6e737c;
+    /* 边框 */
+    --hairline: #23252a;
+    --border: #2a2c31;
+    --border-strong: #34343a;
+    /* 品牌与强调 */
+    --brand: #5e6ad2;
+    --accent: #7170ff;
+    --accent-hover: #828fff;
+    /* 状态色 */
+    --ok: #10b981;
+    --ok-strong: #27a644;
+    --warn: #f2a93b;
+    --danger: #eb5757;
+    --info: #4ea7fc;
+    /* 优先级 */
+    --must: #eb5757;
+    --should: #f2a93b;
+    --could: #4ea7fc;
   }
   * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; }
   body {
-    margin: 0; font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    background: var(--bg); color: var(--text); line-height: 1.6;
+    margin: 0; font-family: "Inter", -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--canvas); color: var(--ink); line-height: 1.55; font-size: 14px;
   }
+  .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* 顶栏 */
   header {
-    background: var(--card); border-bottom: 1px solid var(--border);
-    padding: 20px 28px; position: sticky; top: 0; z-index: 10;
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(8,9,10,0.82); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--hairline);
+    padding: 14px 28px; display: flex; align-items: center; gap: 14px;
   }
-  header h1 { margin: 0; font-size: 20px; }
-  header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
-  .wrap { max-width: 960px; margin: 24px auto; padding: 0 20px; }
+  .logo {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 30px; height: 30px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--brand), var(--accent));
+    font-weight: 600; font-size: 15px; color: #fff;
+  }
+  header h1 { margin: 0; font-size: 16px; font-weight: 510; letter-spacing: -0.2px; }
+  header .sub { color: var(--muted); font-size: 12px; margin-left: 2px; }
+  header .spacer { flex: 1; }
+  .header-pill {
+    font-size: 12px; color: var(--ink-2); padding: 4px 12px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface);
+  }
+  .header-pill .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; }
+
+  .wrap { max-width: 1040px; margin: 28px auto; padding: 0 24px 80px; }
+
+  /* 卡片 */
   .card {
-    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-    padding: 20px 24px; margin-bottom: 16px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 20px 22px; margin-bottom: 16px;
   }
+  .card-title { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 0 0 14px; letter-spacing: 0.2px; }
+
+  /* 新建流程 */
   .new-flow textarea {
-    width: 100%; min-height: 72px; border: 1px solid var(--border); border-radius: 8px;
-    padding: 10px 12px; font-size: 14px; font-family: inherit; resize: vertical;
+    width: 100%; min-height: 68px; border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px 14px; font-size: 14px; font-family: inherit; color: var(--ink);
+    background: var(--surface-2); resize: vertical;
   }
-  .new-flow input { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+  .new-flow textarea::placeholder, .new-flow input::placeholder { color: var(--faint); }
+  .new-flow textarea:focus, .new-flow input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(113,112,255,0.15); }
+  .new-flow .row { display: flex; gap: 12px; margin-top: 12px; }
+  .new-flow input { flex: 1; padding: 9px 14px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; background: var(--surface-2); color: var(--ink); }
+
+  /* 按钮 */
   .btn {
-    display: inline-block; border: none; border-radius: 8px; padding: 9px 18px;
-    font-size: 14px; cursor: pointer; background: var(--primary); color: #fff; margin-top: 10px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border: none; border-radius: 6px; padding: 8px 16px; font-size: 13px; font-weight: 500;
+    cursor: pointer; background: var(--brand); color: #fff; font-family: inherit;
+    transition: background .12s, opacity .12s;
   }
-  .btn:hover { opacity: .92; }
-  .btn.ghost { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
-  .btn.success { background: var(--success); }
-  .btn.warn { background: var(--warn); }
-  .btn.danger { background: var(--danger); }
-  .btn:disabled { opacity: .45; cursor: not-allowed; }
-  /* 进度条 */
-  .stepper { display: flex; align-items: center; gap: 6px; margin: 8px 0 20px; }
-  .step {
-    flex: 1; text-align: center; padding: 10px 6px; border-radius: 8px; font-size: 13px;
-    background: var(--card); border: 1px solid var(--border); position: relative;
+  .btn:hover { background: var(--accent); }
+  .btn:active { transform: translateY(0.5px); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn.ghost { background: transparent; color: var(--ink-2); border: 1px solid var(--border-strong); }
+  .btn.ghost:hover { background: var(--hover); color: var(--ink); }
+  .btn.success { background: var(--ok-strong); }
+  .btn.success:hover { background: #2fbf5f; }
+  .btn.danger { background: transparent; color: var(--danger); border: 1px solid rgba(235,87,87,0.4); }
+  .btn.danger:hover { background: rgba(235,87,87,0.12); }
+  .btn.sm { padding: 5px 12px; font-size: 12px; }
+  .actions { margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap; }
+
+  /* Stepper */
+  .stepper { display: flex; align-items: center; margin: 6px 0 4px; }
+  .step { display: flex; align-items: center; gap: 10px; }
+  .step .circle {
+    width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 600; border: 1px solid var(--border-strong); color: var(--faint);
+    background: var(--surface-2); transition: all .15s;
   }
-  .step .num {
-    display: inline-flex; width: 22px; height: 22px; border-radius: 50%; align-items: center;
-    justify-content: center; background: var(--border); color: var(--muted); margin-right: 6px; font-size: 12px;
-  }
-  .step.active { border-color: var(--primary); background: #eef3ff; }
-  .step.active .num { background: var(--primary); color: #fff; }
-  .step.done { border-color: var(--done); background: #eafaf0; }
-  .step.done .num { background: var(--done); color: #fff; }
-  .step.failed { border-color: var(--danger); background: #fdecec; }
-  .step.failed .num { background: var(--danger); color: #fff; }
-  .arrow { color: var(--muted); }
-  /* 阶段卡片 */
-  .stage-card { border-left: 4px solid var(--border); }
-  .stage-card.active { border-left-color: var(--primary); }
-  .stage-card.done { border-left-color: var(--done); }
-  .stage-card.failed { border-left-color: var(--danger); }
-  .stage-head { display: flex; align-items: center; justify-content: space-between; }
+  .step .label { font-size: 13px; color: var(--faint); }
+  .step.active .circle { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .step.active .label { color: var(--ink); font-weight: 500; }
+  .step.done .circle { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .step.done .label { color: var(--ink-2); }
+  .step.failed .circle { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .step.failed .label { color: var(--danger); }
+  .connector { flex: 1; height: 1px; background: var(--border-strong); margin: 0 14px; min-width: 24px; }
+  .connector.done { background: var(--ok); }
+  .flow-meta { display: flex; align-items: center; gap: 16px; margin-top: 14px; color: var(--muted); font-size: 12px; }
+  .flow-meta .fid { color: var(--faint); }
+
+  /* 徽章 */
   .badge {
-    font-size: 12px; padding: 2px 10px; border-radius: 20px; background: var(--border); color: var(--muted);
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 500; padding: 3px 10px; border-radius: 999px;
   }
-  .badge.awaiting_review { background: #fff3e0; color: var(--warn); }
-  .badge.approved { background: #eafaf0; color: var(--done); }
-  .badge.failed { background: #fdecec; color: var(--danger); }
-  .badge.running { background: #eef3ff; color: var(--primary); }
-  .badge.pending { background: #f1f2f6; color: var(--muted); }
-  .summary { font-size: 13px; color: var(--muted); margin: 8px 0; }
-  .summary code { background: #f1f2f6; padding: 1px 6px; border-radius: 4px; }
-  textarea.artifact {
-    width: 100%; min-height: 260px; border: 1px solid var(--border); border-radius: 8px;
-    padding: 10px 12px; font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 12px; line-height: 1.5; resize: vertical;
+  .badge .dot { width: 6px; height: 6px; border-radius: 50%; }
+  .badge.pending { background: var(--surface-2); color: var(--muted); }
+  .badge.running { background: rgba(113,112,255,0.12); color: var(--accent); }
+  .badge.running .dot { background: var(--accent); }
+  .badge.awaiting_review { background: rgba(242,169,59,0.14); color: var(--warn); border: 1px solid rgba(242,169,59,0.35); }
+  .badge.awaiting_review .dot { background: var(--warn); }
+  .badge.approved { background: rgba(16,185,129,0.14); color: var(--ok); }
+  .badge.approved .dot { background: var(--ok); }
+  .badge.failed { background: rgba(235,87,87,0.14); color: var(--danger); }
+  .badge.failed .dot { background: var(--danger); }
+
+  /* 阶段卡片 */
+  .stage-card { border-left: 3px solid var(--border-strong); }
+  .stage-card.active { border-left-color: var(--brand); }
+  .stage-card.done { border-left-color: var(--ok); }
+  .stage-card.failed { border-left-color: var(--danger); }
+  .stage-card.awaiting { border-left-color: var(--warn); }
+  .stage-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .stage-head .num-badge {
+    width: 22px; height: 22px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border-strong);
+    display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--muted);
   }
+  .stage-head h3 { margin: 0; font-size: 15px; font-weight: 510; letter-spacing: -0.2px; }
+  .stage-head .spacer { flex: 1; }
+
+  .error { background: rgba(235,87,87,0.1); color: var(--danger); padding: 10px 14px; border-radius: 8px; margin: 8px 0; font-size: 13px; border: 1px solid rgba(235,87,87,0.25); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+  /* 产物可视化通用 */
+  .meta-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .meta-chip {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2);
+    padding: 4px 10px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border);
+  }
+  .meta-chip .k { color: var(--muted); }
+  .meta-chip .v { font-weight: 500; }
+
+  /* 需求列表 */
+  .req-list { display: flex; flex-direction: column; gap: 10px; }
+  .req-item { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; background: var(--surface-2); }
+  .req-item .head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .req-id { font-size: 12px; font-weight: 600; color: var(--accent); }
+  .req-desc { font-size: 13.5px; color: var(--ink); font-weight: 500; }
+  .req-acc { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+  .req-acc .label { color: var(--faint); margin-right: 4px; }
+  .prio { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; letter-spacing: 0.3px; }
+  .prio.Must { background: rgba(235,87,87,0.15); color: var(--must); }
+  .prio.Should { background: rgba(242,169,59,0.15); color: var(--should); }
+  .prio.Could { background: rgba(78,167,252,0.15); color: var(--could); }
+
+  /* 模块/接口 */
+  .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mini-chip { font-size: 11.5px; color: var(--ink-2); padding: 3px 9px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); }
+  .sub-section { margin-top: 16px; }
+  .sub-title { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 8px; }
+
+  /* 任务表 */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  td { padding: 10px; border-bottom: 1px solid var(--hairline); vertical-align: top; color: var(--ink-2); }
+  tr:last-child td { border-bottom: none; }
+  td .cell-main { color: var(--ink); font-weight: 500; }
+  .type-tag { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+  .type-code { background: rgba(113,112,255,0.15); color: var(--accent); }
+  .type-test { background: rgba(16,185,129,0.15); color: var(--ok); }
+  .type-doc { background: rgba(242,169,59,0.15); color: var(--should); }
+  .type-human { background: rgba(78,167,252,0.15); color: var(--could); }
+  .dep { color: var(--faint); font-size: 12px; }
+  .out-path { font-family: "JetBrains Mono", monospace; font-size: 11.5px; color: var(--ink-2); }
+
+  /* 交付验收 */
+  .case-list { display: flex; flex-direction: column; gap: 8px; }
+  .case-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+  .case-kind { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border-strong); color: var(--muted); }
+  .case-title { font-size: 13px; color: var(--ink); }
+  .case-ins { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+  /* RTM */
+  .rtm-status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; }
+  .rtm-status.verified { color: var(--ok); }
+  .rtm-status.failed { color: var(--danger); }
+  .rtm-status.not_run { color: var(--faint); }
+  .rtm-status.missing_task, .rtm-status.missing_test { color: var(--warn); }
+  .gap-text { font-size: 11.5px; color: var(--warn); }
+  .stat-strip { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .stat {
+    flex: 1; min-width: 90px; background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px 14px;
+  }
+  .stat .v { font-size: 22px; font-weight: 600; letter-spacing: -0.5px; }
+  .stat .k { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .stat.good .v { color: var(--ok); }
+  .stat.warn .v { color: var(--warn); }
+  .stat.bad .v { color: var(--danger); }
+
+  /* JSON 折叠 */
+  details.raw { margin-top: 14px; border-top: 1px solid var(--hairline); padding-top: 10px; }
+  details.raw summary { cursor: pointer; font-size: 12px; color: var(--muted); user-select: none; }
+  details.raw summary:hover { color: var(--ink-2); }
   pre.artifact {
-    background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 14px;
-    font-size: 12px; overflow: auto; max-height: 400px; line-height: 1.5;
+    background: #0d0e10; color: #d7dbe0; border: 1px solid var(--border); border-radius: 8px;
+    padding: 14px; font-size: 12px; overflow: auto; max-height: 420px; line-height: 1.55;
+    font-family: "JetBrains Mono", monospace;
   }
-  .actions { margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
-  .review-log { font-size: 13px; }
-  .review-log .item { padding: 6px 0; border-bottom: 1px dashed var(--border); }
-  .muted { color: var(--muted); }
-  .error { background: #fdecec; color: var(--danger); padding: 10px 14px; border-radius: 8px; margin: 8px 0; }
-  .hint { font-size: 12px; color: var(--muted); }
+  textarea.artifact {
+    width: 100%; min-height: 300px; border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px 14px; font-family: "JetBrains Mono", monospace; font-size: 12px; line-height: 1.55;
+    background: var(--surface-2); color: var(--ink); resize: vertical;
+  }
+  textarea.artifact:focus { outline: none; border-color: var(--accent); }
+
+  /* 检查记录 */
+  .review-log { display: flex; flex-direction: column; }
+  .review-item { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--hairline); }
+  .review-item:last-child { border-bottom: none; }
+  .review-icon {
+    width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700;
+  }
+  .review-icon.approve { background: rgba(16,185,129,0.15); color: var(--ok); }
+  .review-icon.edit { background: rgba(113,112,255,0.15); color: var(--accent); }
+  .review-icon.reject { background: rgba(235,87,87,0.15); color: var(--danger); }
+  .review-body { flex: 1; font-size: 13px; }
+  .review-body .stage { font-weight: 500; color: var(--ink); }
+  .review-body .comment { color: var(--muted); margin-top: 2px; font-size: 12.5px; }
+  .review-time { font-size: 11px; color: var(--faint); flex-shrink: 0; }
+
+  .empty { color: var(--muted); font-size: 13px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>SE_agent · 三主线一条龙</h1>
-  <p>想法 → 需求论证 → <b>人工检查</b> → 任务编排 → <b>人工检查</b> → 交付验收 → <b>人工检查</b> → 完成</p>
+  <div class="logo">C</div>
+  <h1>Crucible</h1>
+  <span class="sub">从想法到交付的熔炉</span>
+  <div class="spacer"></div>
+  <span class="header-pill" id="headerStatus"><span class="dot" style="background:var(--faint)"></span>未开始</span>
 </header>
 
 <div class="wrap">
   <div class="card new-flow">
-    <h3>新建流程</h3>
+    <p class="card-title">新建流程 · 投入一个想法</p>
     <textarea id="idea" placeholder="输入一句话想法，例如：做一个校园学习助手"></textarea>
-    <input id="name" placeholder="任务名称（选填）">
-    <button class="btn" onclick="createFlow()">创建流程</button>
+    <div class="row">
+      <input id="name" placeholder="任务名称（选填）">
+      <button class="btn" onclick="createFlow()">开始熔炼</button>
+    </div>
   </div>
 
   <div id="flowArea" style="display:none;">
     <div class="card">
       <div class="stepper" id="stepper"></div>
-      <div class="muted">流程 ID：<code id="flowId"></code></div>
+      <div class="flow-meta">
+        <span class="fid mono">#<span id="flowId"></span></span>
+        <span id="flowIdea" style="color:var(--ink-2)"></span>
+      </div>
     </div>
     <div id="stages"></div>
     <div class="card">
-      <h3>检查记录</h3>
+      <p class="card-title">检查记录</p>
       <div class="review-log" id="reviews"></div>
     </div>
   </div>
@@ -132,13 +307,10 @@ const STAGES = [
   { key: "delivery", label: "交付验收" },
 ];
 let currentFlowId = null;
-let editingStage = null; // 正在编辑的阶段 key
+let editingStage = null;
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...opts,
-  });
+  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.detail || `HTTP ${res.status}`);
@@ -150,10 +322,7 @@ async function createFlow() {
   const idea = document.getElementById("idea").value.trim();
   const name = document.getElementById("name").value.trim();
   if (!idea) { alert("请输入想法"); return; }
-  const flow = await api("/api/flows", {
-    method: "POST",
-    body: JSON.stringify({ idea, name }),
-  });
+  const flow = await api("/api/flows", { method: "POST", body: JSON.stringify({ idea, name }) });
   currentFlowId = flow.flow_id;
   document.getElementById("flowArea").style.display = "block";
   await refresh();
@@ -165,15 +334,23 @@ async function refresh() {
   render(data);
 }
 
-function stageOrder(stageKey) {
-  return STAGES.findIndex(s => s.key === stageKey);
-}
+const stageOrder = k => STAGES.findIndex(s => s.key === k);
+const stageLabel = k => STAGES.find(s => s.key === k).label;
 
 function render(data) {
   const flow = data.flow;
   document.getElementById("flowId").textContent = currentFlowId;
+  document.getElementById("flowIdea").textContent = flow.name || flow.idea || "";
 
-  // 进度条
+  // 顶栏状态
+  const hs = document.getElementById("headerStatus");
+  const hstatus = flow.status === "done" ? ["已完成", "var(--ok)"] :
+                  data.stages[flow.current_stage] && data.stages[flow.current_stage].status === "awaiting_review" ? ["待人工检查", "var(--warn)"] :
+                  data.stages[flow.current_stage] && data.stages[flow.current_stage].status === "failed" ? ["执行失败", "var(--danger)"] :
+                  ["进行中", "var(--accent)"];
+  hs.innerHTML = `<span class="dot" style="background:${hstatus[1]}"></span>${hstatus[0]}`;
+
+  // Stepper
   const stepper = document.getElementById("stepper");
   stepper.innerHTML = "";
   const currentIdx = stageOrder(flow.current_stage);
@@ -184,8 +361,11 @@ function render(data) {
     if (flowDone || (st && st.status === "approved")) cls = "done";
     else if (i === currentIdx) cls = "active";
     if (st && st.status === "failed") cls = "failed";
-    const arrow = i < STAGES.length - 1 ? '<span class="arrow">→</span>' : "";
-    stepper.innerHTML += `<div class="step ${cls}"><span class="num">${i + 1}</span>${s.label}</div>${arrow}`;
+    const icon = cls === "done" ? "✓" : cls === "failed" ? "✕" : (i + 1);
+    stepper.innerHTML += `<div class="step ${cls}"><div class="circle">${icon}</div><div class="label">${s.label}</div></div>`;
+    if (i < STAGES.length - 1) {
+      stepper.innerHTML += `<div class="connector ${flowDone || (st && st.status === "approved") ? "done" : ""}"></div>`;
+    }
   });
 
   // 阶段卡片
@@ -197,7 +377,6 @@ function render(data) {
     el.className = `card stage-card ${stageCls(st)}`;
     el.innerHTML = stageHtml(s, st, data);
     stagesEl.appendChild(el);
-    // 绑定事件
     el.querySelectorAll("[data-action]").forEach((btn) => {
       btn.onclick = () => handleAction(btn.dataset.action, s.key);
     });
@@ -206,97 +385,253 @@ function render(data) {
   // 检查记录
   const reviewsEl = document.getElementById("reviews");
   if (!data.reviews.length) {
-    reviewsEl.innerHTML = '<div class="muted">暂无检查记录</div>';
+    reviewsEl.innerHTML = '<div class="empty">暂无检查记录</div>';
   } else {
-    reviewsEl.innerHTML = data.reviews.map((r) => {
-      const actionLabel = { approve: "批准", edit: "编辑后批准", reject: "驳回" }[r.action] || r.action;
-      return `<div class="item"><b>${stageLabel(r.stage)}</b> · ${actionLabel}` +
-        (r.reviewer ? ` · ${escapeHtml(r.reviewer)}` : "") +
-        (r.comment ? `<br><span class="muted">${escapeHtml(r.comment)}</span>` : "") +
-        `</div>`;
+    reviewsEl.innerHTML = data.reviews.slice().reverse().map((r) => {
+      const act = { approve: ["✓", "批准"], edit: ["✎", "编辑后批准"], reject: ["✕", "驳回"] }[r.action] || ["·", r.action];
+      return `<div class="review-item">
+        <div class="review-icon ${r.action}">${act[0]}</div>
+        <div class="review-body">
+          <span class="stage">${stageLabel(r.stage)}</span> · ${act[1]}
+          ${r.reviewer ? `<span class="mono" style="color:var(--faint);font-size:11px"> ${escapeHtml(r.reviewer)}</span>` : ""}
+          ${r.comment ? `<div class="comment">${escapeHtml(r.comment)}</div>` : ""}
+        </div>
+        <div class="review-time mono">${timeAgo(r.created_at)}</div>
+      </div>`;
     }).join("");
   }
-}
-
-function stageLabel(key) {
-  return STAGES.find(s => s.key === key).label;
 }
 
 function stageCls(st) {
   if (!st) return "";
   if (st.status === "approved") return "done";
-  if (st.status === "awaiting_review" || st.status === "running") return "active";
+  if (st.status === "awaiting_review") return "awaiting";
+  if (st.status === "running") return "active";
   if (st.status === "failed") return "failed";
   return "";
+}
+
+function statusBadge(status) {
+  const map = {
+    pending: ["待开始", "pending"],
+    running: ["执行中", "running"],
+    awaiting_review: ["待人工检查", "awaiting_review"],
+    approved: ["已批准", "approved"],
+    failed: ["失败", "failed"],
+  };
+  const [label, cls] = map[status] || [status, "pending"];
+  const dot = status === "running" || status === "awaiting_review" ? '<span class="dot"></span>' : "";
+  return `<span class="badge ${cls}">${dot}${label}</span>`;
 }
 
 function stageHtml(s, st, data) {
   const flow = data.flow;
   const isCurrent = flow.current_stage === s.key && flow.status !== "done";
   const status = st ? st.status : "pending";
-  const badge = `<span class="badge ${status}">${statusLabel(status)}</span>`;
+  const idx = stageOrder(s.key);
   let body = "";
 
   if (!st || status === "pending") {
-    body = `<div class="muted">尚未开始。</div>`;
+    body = `<div class="empty">尚未开始。</div>`;
   } else if (status === "failed") {
     body = `<div class="error">执行失败：${escapeHtml(st.error || "未知错误")}</div>`;
   } else if (st.artifact) {
-    // 编辑模式
     if (editingStage === s.key) {
       body = `<textarea class="artifact" id="edit-${s.key}">${escapeHtml(JSON.stringify(st.artifact, null, 2))}</textarea>
         <div class="hint">编辑 JSON 后提交，会重新校验；不通过则无法批准。</div>`;
     } else {
-      body = `<pre class="artifact">${escapeHtml(JSON.stringify(st.artifact, null, 2))}</pre>`;
+      body = renderArtifact(s.key, st.artifact);
+      // 原始 JSON 折叠
+      body += `<details class="raw"><summary>查看 / 编辑原始 JSON</summary>
+        <pre class="artifact" style="margin-top:10px">${escapeHtml(JSON.stringify(st.artifact, null, 2))}</pre></details>`;
     }
   }
 
-  // 摘要
-  let summaryHtml = "";
-  if (st && st.artifact) {
-    const a = st.artifact;
-    if (s.key === "requirements") {
-      summaryHtml = `<div class="summary">规格 <code>${a.spec?.spec_id || "—"}</code> · 需求 ${a.requirements?.length || 0} 条 · 模块 ${a.modules?.length || 0} 个</div>`;
-    } else if (s.key === "orchestration") {
-      summaryHtml = `<div class="summary">计划 <code>${a.plan_id || "—"}</code> · 任务 ${a.tasks?.length || 0} 个 · 需求 ${a.requirement_ids?.length || 0} 条</div>`;
-    } else if (s.key === "delivery") {
-      summaryHtml = `<div class="summary">矩阵哈希 <code>${a.matrix?.matrix_hash?.slice(0, 16) || "—"}</code> · 用例 ${a.matrix?.cases?.length || 0} 个 · RTM 完整 ${a.rtm?.complete ? "✅" : "❌"}</div>`;
-    }
-  }
-
-  // 动作按钮
   let actions = "";
   if (isCurrent && status === "awaiting_review") {
     if (editingStage === s.key) {
       actions = `<div class="actions">
         <button class="btn success" data-action="submit-edit">提交编辑并批准</button>
-        <button class="btn ghost" data-action="cancel-edit">取消</button>
-      </div>`;
+        <button class="btn ghost" data-action="cancel-edit">取消</button></div>`;
     } else {
       actions = `<div class="actions">
-        <button class="btn success" data-action="approve">批准，进入下一条线</button>
+        <button class="btn success" data-action="approve">✓ 批准，进入下一条线</button>
         <button class="btn ghost" data-action="start-edit">编辑产物</button>
-        <button class="btn danger" data-action="reject">驳回</button>
-      </div>`;
+        <button class="btn danger" data-action="reject">驳回</button></div>`;
     }
   } else if (isCurrent && (status === "pending" || status === "failed")) {
     actions = `<div class="actions"><button class="btn" data-action="advance">${status === "failed" ? "重跑本线" : "开始本线"}</button></div>`;
   } else if (st && st.status === "approved") {
-    actions = `<div class="muted">已批准。</div>`;
+    actions = `<div class="empty">已批准 ✓</div>`;
   }
 
-  return `<div class="stage-head"><h3>${STAGES.find(x => x.key === s.key).label}</h3>${badge}</div>
-    ${summaryHtml}
+  return `<div class="stage-head">
+      <div class="num-badge">${idx + 1}</div>
+      <h3>${stageLabel(s.key)}</h3>
+      <div class="spacer"></div>
+      ${statusBadge(status)}
+    </div>
     ${body}
     ${actions}`;
 }
 
-function statusLabel(status) {
-  return {
-    pending: "待开始", running: "执行中", awaiting_review: "待人工检查",
-    approved: "已批准", failed: "失败",
-  }[status] || status;
+/* ============ 三线产物可视化 ============ */
+
+function renderArtifact(stage, a) {
+  if (stage === "requirements") return renderSpec(a);
+  if (stage === "orchestration") return renderPlan(a);
+  if (stage === "delivery") return renderDelivery(a);
+  return `<pre class="artifact">${escapeHtml(JSON.stringify(a, null, 2))}</pre>`;
 }
+
+function metaChip(k, v) {
+  return `<span class="meta-chip"><span class="k">${k}</span><span class="v mono">${escapeHtml(String(v))}</span></span>`;
+}
+
+function renderSpec(a) {
+  const spec = a.spec || {};
+  const reqs = a.requirements || [];
+  const mods = a.modules || [];
+  const ifaces = a.interfaces || [];
+  const constraints = a.constraints || [];
+  const assumptions = a.assumptions || [];
+
+  const prioCount = { Must: 0, Should: 0, Could: 0 };
+  reqs.forEach(r => { if (prioCount[r.priority] !== undefined) prioCount[r.priority]++; });
+
+  let html = `<div class="meta-grid">
+    ${metaChip("规格", spec.spec_id || "—")}
+    ${metaChip("标题", spec.title || "—")}
+    ${metaChip("需求", reqs.length + " 条")}
+    ${metaChip("模块", mods.length + " 个")}
+    ${metaChip("接口", ifaces.length + " 个")}
+    ${metaChip("Must", prioCount.Must)}
+    ${metaChip("Should", prioCount.Should)}
+    ${metaChip("Could", prioCount.Could)}
+  </div>`;
+
+  html += `<div class="sub-title">需求清单</div><div class="req-list">`;
+  reqs.forEach(r => {
+    html += `<div class="req-item">
+      <div class="head">
+        <span class="req-id mono">${escapeHtml(r.id)}</span>
+        <span class="prio ${escapeHtml(r.priority || "")}">${escapeHtml(r.priority || "")}</span>
+      </div>
+      <div class="req-desc">${escapeHtml(r.description || "")}</div>
+      ${r.acceptance ? `<div class="req-acc"><span class="label">验收</span>${escapeHtml(r.acceptance)}</div>` : ""}
+    </div>`;
+  });
+  html += `</div>`;
+
+  if (mods.length) {
+    html += `<div class="sub-section"><div class="sub-title">模块划分</div><div class="chip-row">`;
+    mods.forEach(m => { html += `<span class="mini-chip"><b>${escapeHtml(m.id)}</b> ${escapeHtml(m.name || "")} <span style="color:var(--faint)">→ ${(m.requirement_ids || []).join(", ")}</span></span>`; });
+    html += `</div></div>`;
+  }
+
+  if (ifaces.length) {
+    html += `<div class="sub-section"><div class="sub-title">接口契约</div><div class="req-list">`;
+    ifaces.forEach(i => {
+      html += `<div class="req-item"><div class="head"><span class="req-id mono">${escapeHtml(i.id)}</span><span class="req-desc">${escapeHtml(i.name || "")}</span></div>
+        <div class="req-acc"><span class="label">方向</span><span class="mono">${escapeHtml(i.consumer || "?")} → ${escapeHtml(i.provider || "?")}</span>
+        ${i.contract ? ` · <span class="label">契约</span>${escapeHtml(i.contract)}` : ""}</div></div>`;
+    });
+    html += `</div></div>`;
+  }
+
+  if (constraints.length || assumptions.length) {
+    html += `<div class="sub-section"><div class="sub-title">约束与假设</div><div class="chip-row">`;
+    constraints.forEach(c => { html += `<span class="mini-chip">约束 · ${escapeHtml(c)}</span>`; });
+    assumptions.forEach(c => { html += `<span class="mini-chip">假设 · ${escapeHtml(c)}</span>`; });
+    html += `</div></div>`;
+  }
+
+  return html;
+}
+
+function renderPlan(a) {
+  const tasks = a.tasks || [];
+  let html = `<div class="meta-grid">
+    ${metaChip("计划", a.plan_id || "—")}
+    ${metaChip("任务", tasks.length + " 个")}
+    ${metaChip("覆盖需求", (a.requirement_ids || []).length + " 条")}
+  </div>`;
+
+  html += `<div class="sub-title">任务分解</div>`;
+  html += `<table><thead><tr><th>任务</th><th>类型</th><th>负责人</th><th>依赖</th><th>产出</th><th>验收</th></tr></thead><tbody>`;
+  tasks.forEach(t => {
+    const typeCls = { code: "type-code", test: "type-test", doc: "type-doc", human: "type-human" }[t.type] || "type-doc";
+    const typeLabel = { code: "编码", test: "测试", doc: "文档", human: "人工" }[t.type] || t.type;
+    html += `<tr>
+      <td><span class="mono" style="color:var(--accent);font-size:12px">${escapeHtml(t.id)}</span><br><span class="cell-main">${escapeHtml(t.name || "")}</span></td>
+      <td><span class="type-tag ${typeCls}">${typeLabel}</span></td>
+      <td class="mono" style="font-size:12px">${escapeHtml(t.owner || "—")}</td>
+      <td class="dep">${(t.depends_on || []).length ? (t.depends_on || []).map(d => `<span class="mono">${escapeHtml(d)}</span>`).join(", ") : "—"}</td>
+      <td>${(t.outputs || []).map(o => `<div class="out-path">${escapeHtml(o)}</div>`).join("") || "—"}</td>
+      <td>${(t.acceptance || []).map(c => `<div style="font-size:12px">· ${escapeHtml(c)}</div>`).join("") || "—"}</td>
+    </tr>`;
+  });
+  html += `</tbody></table>`;
+
+  return html;
+}
+
+function renderDelivery(a) {
+  const matrix = a.matrix || {};
+  const rtm = a.rtm || {};
+  const summary = rtm.summary || {};
+  const cases = matrix.cases || [];
+  const rows = rtm.rows || [];
+  const acc = a.acceptance;
+
+  let html = `<div class="meta-grid">
+    ${metaChip("矩阵哈希", (matrix.matrix_hash || "").slice(0, 16))}
+    ${metaChip("用例", cases.length + " 个")}
+    ${metaChip("验收", acc ? acc.status : "未执行")}
+  </div>`;
+
+  // RTM 统计
+  html += `<div class="stat-strip">
+    <div class="stat"><div class="v num">${summary.total || 0}</div><div class="k">需求总数</div></div>
+    <div class="stat good"><div class="v num">${summary.verified || 0}</div><div class="k">已验证</div></div>
+    <div class="stat ${summary.failed ? "bad" : ""}"><div class="v num">${summary.failed || 0}</div><div class="k">失败</div></div>
+    <div class="stat warn"><div class="v num">${summary.not_run || 0}</div><div class="k">未执行</div></div>
+    <div class="stat ${summary.p0_complete ? "good" : "warn"}"><div class="v num">${summary.p0_verified || 0}/${summary.p0_total || 0}</div><div class="k">P0 完成</div></div>
+  </div>`;
+
+  // 测试用例
+  html += `<div class="sub-title">测试用例</div><div class="case-list">`;
+  cases.forEach(c => {
+    html += `<div class="case-item">
+      <span class="case-kind">${escapeHtml(c.kind || "manual")}</span>
+      <div>
+        <div class="case-title"><span class="mono" style="color:var(--accent);font-size:11px">${escapeHtml(c.id)}</span> ${escapeHtml(c.title || "")}</div>
+        ${c.instructions ? `<div class="case-ins">${escapeHtml(c.instructions)}</div>` : ""}
+      </div>
+    </div>`;
+  });
+  html += `</div>`;
+
+  // RTM 追踪表
+  html += `<div class="sub-section"><div class="sub-title">需求追踪矩阵（RTM）</div>`;
+  html += `<table><thead><tr><th>需求</th><th>优先级</th><th>任务</th><th>测试</th><th>状态</th><th>缺口</th></tr></thead><tbody>`;
+  rows.forEach(r => {
+    const stLabel = { verified: "已验证", failed: "失败", not_run: "未执行", missing_task: "缺任务", missing_test: "缺测试" }[r.status] || r.status;
+    html += `<tr>
+      <td><span class="mono" style="color:var(--accent);font-size:12px">${escapeHtml(r.requirement_id)}</span><br><span style="font-size:12px">${escapeHtml(r.description || "")}</span></td>
+      <td><span class="prio ${escapeHtml(r.priority || "")}">${escapeHtml(r.priority || "")}</span></td>
+      <td class="dep">${(r.tasks || []).join(", ") || "—"}</td>
+      <td class="dep">${(r.tests || []).join(", ") || "—"}</td>
+      <td><span class="rtm-status ${escapeHtml(r.status)}">${stLabel}</span></td>
+      <td>${(r.gaps || []).map(g => `<div class="gap-text">${escapeHtml(g)}</div>`).join("") || "—"}</td>
+    </tr>`;
+  });
+  html += `</tbody></table></div>`;
+
+  return html;
+}
+
+/* ============ 动作 ============ */
 
 async function handleAction(action, stage) {
   try {
@@ -304,15 +639,11 @@ async function handleAction(action, stage) {
       await api(`/api/flows/${currentFlowId}/advance`, { method: "POST", body: "{}" });
     } else if (action === "approve") {
       const comment = prompt("检查意见（选填）：") || "";
-      await api(`/api/flows/${currentFlowId}/approve`, {
-        method: "POST", body: JSON.stringify({ reviewer: "人工", comment }),
-      });
+      await api(`/api/flows/${currentFlowId}/approve`, { method: "POST", body: JSON.stringify({ reviewer: "人工", comment }) });
     } else if (action === "reject") {
       const comment = prompt("驳回理由（必填）：");
       if (!comment) return;
-      await api(`/api/flows/${currentFlowId}/reject`, {
-        method: "POST", body: JSON.stringify({ reviewer: "人工", comment }),
-      });
+      await api(`/api/flows/${currentFlowId}/reject`, { method: "POST", body: JSON.stringify({ reviewer: "人工", comment }) });
     } else if (action === "start-edit") {
       editingStage = stage;
     } else if (action === "cancel-edit") {
@@ -321,9 +652,7 @@ async function handleAction(action, stage) {
       const raw = document.getElementById(`edit-${stage}`).value;
       let artifact;
       try { artifact = JSON.parse(raw); } catch (e) { alert("JSON 格式错误：" + e.message); return; }
-      await api(`/api/flows/${currentFlowId}/edit`, {
-        method: "POST", body: JSON.stringify({ artifact, reviewer: "人工", comment: "编辑产物后批准" }),
-      });
+      await api(`/api/flows/${currentFlowId}/edit`, { method: "POST", body: JSON.stringify({ artifact, reviewer: "人工", comment: "编辑产物后批准" }) });
       editingStage = null;
     }
     await refresh();
@@ -333,10 +662,30 @@ async function handleAction(action, stage) {
   }
 }
 
+function timeAgo(ts) {
+  if (!ts) return "";
+  const d = Math.floor((Date.now() / 1000) - ts);
+  if (d < 60) return "刚刚";
+  if (d < 3600) return Math.floor(d / 60) + " 分钟前";
+  if (d < 86400) return Math.floor(d / 3600) + " 小时前";
+  return Math.floor(d / 86400) + " 天前";
+}
+
 function escapeHtml(str) {
-  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
+
+/* 支持 ?flow=<id> 深链接，方便直接打开已有流程。 */
+(function () {
+  const params = new URLSearchParams(window.location.search);
+  const fid = params.get("flow");
+  if (fid) {
+    currentFlowId = fid;
+    document.getElementById("flowArea").style.display = "block";
+    refresh();
+  }
+})();
 </script>
 </body>
 </html>

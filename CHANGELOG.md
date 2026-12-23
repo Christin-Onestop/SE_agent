@@ -12,6 +12,8 @@
 
 - 新增顶层整合界面 `src/se_agent/flow/`（三主线一条龙，传统前后端，替代原 `integration/app.py` 的 Streamlit 方案）：FastAPI 后端 + 单页 HTML/JS 前端 + SQLite 持久化，把需求论证、任务编排、交付验收串成**一条线性流程**，每条线完成后停下等人工检查（批准 / 编辑产物后重跑 / 驳回附理由），再继续下一条线。核心为 `flow_store.py`（状态+产物+检查记录持久化）、`flow_engine.py`（线性状态机）、`stages.py`（三线桥接）、`server.py`（HTTP 端点）与 `static/index.html`（单页前端）。默认 `mode="mock"` 离线可跑通；入口 `se-agent-flow`（`python -m se_agent.flow`）。新增 12 项离线测试 `tests/test_flow.py`。移除不再需要的 `streamlit` 依赖与上一版 Streamlit 工作台。
 
+- 顶层整合界面定名 **Crucible（熔炉）** 作为网页标题与产品名，前端采用 Linear 风格深色主题（近黑分层、靛紫强调、状态色纪律、Inter + 等宽字体）；三线产物改为结构化可视化（需求规格清单、任务分解表、测试矩阵与 RTM 追踪矩阵），替代裸 JSON，并保留「查看/编辑原始 JSON」入口以便人工改动。
+
 - 新增交付验收层（D 线，T2.4–T2.6、T3.2–T3.3）与 [交付与独立验收说明](docs/14-delivery.md)：
   - `delivery/spec.py` / `common.py`：规格规范化（原生 `DesignSpecification` 或契约 0.1）、`spec.md` 渲染与公共哈希/路径工具；
   - `delivery/test_matrix.py`：冻结测试矩阵（command / http / manual 用例、冻结文件哈希、`matrix_hash`）、`test.md` 与按规格生成用例草稿（T2.4/T2.6）；
