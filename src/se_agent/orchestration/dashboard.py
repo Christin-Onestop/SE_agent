@@ -15,6 +15,7 @@ from .agent_executor import execute_agent, generate_trial
 from .engine import Orchestrator, TaskStatus
 from .plan import PlanError, compare_plans, load_plan, validate_plan
 from .verification import verify_trial
+from .workflow import open_engine
 
 RETEST_VERDICTS = {"untested": "未测试／仅讨论", "passed": "通过", "failed": "发现问题"}
 
@@ -22,7 +23,7 @@ RETEST_VERDICTS = {"untested": "未测试／仅讨论", "passed": "通过", "fai
 def serve(plan_path, db_path, port=8510, *, show_summary=False):
     plan = load_plan(plan_path)
     db_path = Path(db_path).resolve()
-    engine = Orchestrator(plan, db_path, recover_running=True)
+    engine = open_engine(plan, db_path, recover_running=True)
     artifacts = db_path.parent / (db_path.name + ".artifacts")
 
     dependencies = {dep for task in plan["tasks"] for dep in task["depends_on"]}
@@ -57,7 +58,7 @@ def serve(plan_path, db_path, port=8510, *, show_summary=False):
     trial_root = trial_db.with_name(trial_db.name + ".artifacts")
     trial_engine = None
     if trial_db.exists():
-        trial_engine = Orchestrator(plan, trial_db, trial=True, recover_running=True)
+        trial_engine = open_engine(plan, trial_db, trial=True, recover_running=True)
     trial_message = ""
 
     def background_trial():
@@ -86,6 +87,7 @@ def serve(plan_path, db_path, port=8510, *, show_summary=False):
             if not isinstance(revised, dict):
                 raise PlanError("新版计划必须是 JSON 对象")
             revised.pop("confirmed_by", None)
+            revised.pop("ledger_receipt", None)
             revised["change_request"] = feedback
             revised["specification"] = plan.get("specification", "")
             validate_plan(revised)
@@ -130,7 +132,7 @@ def serve(plan_path, db_path, port=8510, *, show_summary=False):
             )
             if not trial_plan["specification"].strip():
                 raise PlanError("缺少产品规格，无法试跑")
-            trial = Orchestrator(trial_plan, trial_db, trial=True, recover_running=True)
+            trial = open_engine(trial_plan, trial_db, trial=True, recover_running=True)
             records = generate_trial(trial, trial_plan, trial_root)
             completed = sum(r.status == TaskStatus.ARTIFACT_VERIFIED for r in records.values())
             summary = verify_trial(trial, trial_root)
@@ -536,7 +538,18 @@ details{font-size:12px;margin:8px 0;color:#59677a}textarea{padding:8px;min-heigh
 
         def do_GET(self):
             query = parse_qs(urlsplit(self.path).query)
-            self.page(query.get("message", [""])[0], query.get("retest", [""])[0], query.get("revision", [""])[0])
+            try:
+                self.page(query.get("message", [""])[0], query.get("retest", [""])[0], query.get("revision", [""])[0])
+            except PlanError as exc:
+                self.conflict(exc)
+
+        def conflict(self, exc):
+            body = f"{exc}。请用最新批准计划和新的状态库重开看板。".encode("utf8")
+            self.send_response(409)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
         def redirect(self, message, *, retest="", revision=""):
             self.send_response(303)
@@ -548,7 +561,11 @@ details{font-size:12px;margin:8px 0;color:#59677a}textarea{padding:8px;min-heigh
                 self.redirect("正在保存其他操作，请稍后再试")
                 return
             try:
+                if engine.ledger:
+                    _ = engine.records
                 self.perform_action()
+            except PlanError as exc:
+                self.conflict(exc)
             finally:
                 operation_lock.release()
 
@@ -638,7 +655,7 @@ details{font-size:12px;margin:8px 0;color:#59677a}textarea{padding:8px;min-heigh
                         raise PlanError("已有任务在后台运行")
                     try:
                         if trial_engine is None:
-                            trial_engine = Orchestrator(plan, trial_db, trial=True)
+                            trial_engine = open_engine(plan, trial_db, trial=True)
                         trial_message = "正在后台试跑，页面会自动更新。"
                         Thread(target=background_trial, daemon=True).start()
                     except Exception:

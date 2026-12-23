@@ -1,9 +1,6 @@
 """规格输入与任务计划审批页：导入规格、质量审核、人工批准并导出已批准计划。"""
-import hashlib
 import json
 import os
-import sqlite3
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,6 +10,7 @@ from se_agent.orchestration.agent import ModelRequestError
 from se_agent.orchestration.contracts import ContractError, content_hash, parse_design_spec
 from se_agent.orchestration.plan import PlanError, compare_plans, validate_plan
 from se_agent.orchestration.quality import metrics, quality_decompose
+from se_agent.orchestration.workflow import Workflow
 
 st.set_page_config(page_title="SE_agent · 任务编排", layout="wide")
 st.title("SE_agent · 从设计规格到任务计划")
@@ -166,36 +164,26 @@ if saved and saved[0] == signature:
         disabled=not preview_valid,
     )
     st.subheader("人工批准")
-    decision_key = content_hash({"spec": signature, "plan": plan_hash, "preview": preview_hash})
-    db_path = Path(os.environ.get("SE_AGENT_DATA_DIR", "data")) / "plan-approvals.sqlite3"
-
-    def approval_record(value=None, *, key=decision_key):
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(db_path)) as db, db:
-            db.execute("CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
-            if value is not None:
-                db.execute("INSERT OR REPLACE INTO approvals VALUES (?, ?)",
-                           (key, json.dumps(value, ensure_ascii=False)))
-            row = db.execute("SELECT payload FROM approvals WHERE id = ?", (key,)).fetchone()
-            return json.loads(row[0]) if row else None
-
-    decision = approval_record()
-    if decision is None and baseline_upload is None and valid:
-        legacy_key = "decision-" + hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
-        legacy = approval_record(key=legacy_key)
-        if legacy:
-            decision = approval_record({
-                **legacy, "spec_hash": signature, "plan_hash": plan_hash, "preview_hash": None,
-            })
+    run_id = st.text_input("运行编号（同一项目修订时保持不变）", value=spec["spec"]["spec_id"]).strip()
+    if not run_id:
+        st.stop()
+    workflow = Workflow(run_id)
+    head = workflow.store.flow_head(run_id) or {}
+    generation = head.get("generation", 0)
+    cache_key = content_hash([run_id, plan_hash, signature, preview_hash])
+    expected = st.session_state.setdefault("version-" + cache_key, generation)
+    decision = workflow.current_decision(plan)
+    if decision and decision.get("preview_hash") != preview_hash:
+        decision = None
+    if decision and decision["receipt"]["generation"] != generation:
+        decision = None
+    if expected != generation:
+        st.warning("此项目已有新版决定，请核对当前版本。")
+        if st.button("重新载入审批版本"):
+            st.session_state["version-" + cache_key] = generation
+            st.rerun()
+        st.stop()
     exported = archive.with_name("arithmetic-approved-plan.json")
-    if decision is None and baseline_upload is None and exported.is_file() and valid:
-        approved_plan = json.loads(exported.read_text(encoding="utf-8-sig"))
-        reviewer = approved_plan.pop("confirmed_by", "")
-        if reviewer and approved_plan == plan:
-            decision = approval_record({
-                "decision": "approved", "reviewer": reviewer, "source": "approved_plan_export",
-                "reason": None, "recorded_at": None,
-            })
 
     with st.form("plan-approval"):
         reviewer = st.text_input("审核人")
@@ -208,12 +196,19 @@ if saved and saved[0] == signature:
         elif not reviewer.strip() or not reason.strip():
             st.error("请填写审核人和决定理由。")
         else:
-            decision = approval_record({
+            decision = {
                 "decision": "approved" if approve else "returned",
                 "reviewer": reviewer.strip(), "reason": reason.strip(),
                 "recorded_at": datetime.now(timezone.utc).isoformat(),
                 "spec_hash": signature, "plan_hash": plan_hash, "preview_hash": preview_hash,
-            })
+            }
+            try:
+                receipt = workflow.decide(plan, decision, expected_generation=expected)
+            except PlanError as exc:
+                st.error(str(exc))
+                st.stop()
+            decision["receipt"] = receipt
+            st.session_state["version-" + cache_key] = receipt["generation"]
     if decision:
         if decision["decision"] == "approved" and valid and preview_valid:
             st.success(f"已批准 · 审核人：{decision['reviewer']}")
@@ -221,11 +216,11 @@ if saved and saved[0] == signature:
                 st.caption("已从下载的计划恢复批准人。该计划文件没有保存原批准理由或时间。")
             if exported.is_file():
                 ready_plan = json.loads(exported.read_text(encoding="utf-8-sig"))
-                if ready_plan == {**plan, "confirmed_by": decision["reviewer"]}:
+                if ready_plan == {**plan, "confirmed_by": decision["reviewer"], "ledger_receipt": decision["receipt"]}:
                     dashboard_url = os.environ.get("SE_AGENT_DASHBOARD_URL", "http://127.0.0.1:8510/")
                     st.link_button("打开已接入的执行看板", dashboard_url)
             st.download_button("下载已批准任务计划 JSON",
-                               json.dumps({**plan, "confirmed_by": decision["reviewer"]},
+                               json.dumps({**plan, "confirmed_by": decision["reviewer"], "ledger_receipt": decision["receipt"]},
                                           ensure_ascii=False, indent=2),
                                "development-plan.json", mime="application/json")
         else:

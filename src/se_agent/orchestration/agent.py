@@ -1,6 +1,7 @@
 """模型单次 JSON 调用适配器：统一读取模型配置、校验输出结构并保留原始响应。"""
 import json
 import os
+from contextvars import ContextVar
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -9,6 +10,8 @@ from openai import APIConnectionError, APIStatusError, OpenAI
 from se_agent.core.models import configured_model
 
 from .plan import PlanError, validate_plan
+
+response_tokens = ContextVar("response_tokens", default=None)
 
 
 class ModelRequestError(RuntimeError):
@@ -53,6 +56,7 @@ def request_json(prompt: str, *, capture: bool = False):
         raise ModelRequestError(f"模型接口返回 HTTP {exc.status_code}", raw=exc.response.text) from exc
     except APIConnectionError as exc:
         raise ModelRequestError("模型接口连接失败") from exc
+    response_tokens.set(getattr(getattr(completion, "usage", None), "total_tokens", None))
     if not completion.choices:
         raise ModelRequestError("模型响应结构不符合预期", raw=completion.model_dump_json())
     choice = completion.choices[0]
