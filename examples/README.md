@@ -66,6 +66,20 @@ uv run python examples/e2e_dry_run.py --json   # 单行 JSON 运行记录
 phase="project_patch", ...)` 或 `orchestration.agent.request_json(...)` 的包装，把
 `test_command` 换成对生成目录自身测试的命令。详见脚本 docstring。
 
+导出包与复验（`delivery/package.py`，T3.1 骨架）：把交付目录固化成交付物清单 +
+ZIP，供干净目录复验与篡改拦截（T3.2/T3.3，归 D）。
+
+```python
+from se_agent.delivery.package import package_directory, package_zip, extract_and_verify
+
+package_directory("examples/deliverables/campus-study", "out/pkg")   # 目录导出包
+package_zip("examples/deliverables/campus-study", "out/deliver.zip") # ZIP 导出包
+extract_and_verify("out/deliver.zip", "out/extracted")                # 解压 + 复验清单
+```
+
+- 导出包含 `manifest.json`（逐文件 SHA-256 + 根哈希）与 `package.json`（来源元信息）；
+- 解压复验重算清单，任何篡改（改/增/删文件、改清单）都会被拒绝。
+
 规划中的示例（M1 完成时补齐）：
 
 - `ideas/study-room.md`：校园自习空间查询想法

@@ -94,6 +94,7 @@ flowchart TD
 |---|---|---|---|
 | `manifest.py` | 交付物清单：逐文件 SHA-256 + 根哈希，写出/校验 `manifest.json` | `build_manifest`、`verify_manifest`、`root_hash`、`compute_files`、`ManifestError` | 已实现（T2.3） |
 | `coder.py` | 工具循环编码：读代码 → 补丁 → 跑测试 → 校验；模型函数可注入 | `tool_loop`、`apply_patch`、`run_test`、`CoderError` | 已实现（T5.1） |
+| `package.py` | 导出包与干净目录复验骨架：用清单固化交付物、目录/ZIP 打包、解压复验 | `package_directory`、`package_zip`、`extract_and_verify`、`PackageError` | 已实现（T3.1，C 线骨架） |
 
 依赖方向：`delivery → core`（或直接标准库），不依赖 `orchestration`；`delivery` 作为
 `orchestration` 交接包的下游消费者，只读契约 JSON / 文件，不改编排层内部状态。
