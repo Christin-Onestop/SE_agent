@@ -4,7 +4,7 @@
 
 ## [Unreleased]
 
-- B 线新增版本化审批台账、编排入口、下游失效和恢复测试。[接入说明](docs/14-run-ledger.md)
+- B 线新增版本化审批台账、编排入口、下游失效和恢复测试。[接入说明](docs/15-run-ledger.md)
 
 - 作业二增加任务复验讨论、修订版试跑、网页自动检查和有限返工。[配置与测试记录](docs/auto-trial.md)
 
@@ -26,7 +26,7 @@
 - 独立验收执行环境隔离加固（`delivery/acceptance.py`）：子进程剔除宿主 `PYTHONPATH`/`PYTHONHOME`/`VIRTUAL_ENV`、用户站点包、代理与各类凭据变量，固定 `PYTHONNOUSERSITE=1`、`PYTHONHASHSEED=0`、`NO_PROXY=127.0.0.1,localhost,::1`，同一交付包跨机器验收可复现（NFR-05/NFR-09）。
 - 证据链一致性收紧：`verify._compare_recorded` 与 `report.collect_report` 除 `matrix_hash` 外，还校验证据类型/版本与绑定字段（验收 `package_hash`、复验 `change_package_hash`），重新审批后的旧证据不再被当作当前证据。
 - 新增 `delivery/ledger.py` 与 CLI `ledger`（T3.4 下游侧可选桥接）：按 B 线 `Workflow.record_check` 接口把独立验收/干净复验结论映射为 `passed`/`manifest_hash`/`evidence`，接口未合入时明确报错、不静默跳过；`delivery` 核心仍不导入 `orchestration`。
-- `examples/demo_campus_acceptance.py` 增加 `ledger_checks.json` 产物（两个节点的登记参数，不伪造审批凭据）；新增 `tests/test_delivery_ledger.py` 7 项与隔离/一致性反例共 13 项测试。
+- `examples/demo_campus_acceptance.py` 增加 `ledger_checks.json` 产物（两个节点的登记参数，不伪造审批凭据）；新增 `tests/test_delivery_ledger.py` 8 项（含真实 `Store`/`Workflow` 集成：双节点登记、去重与返工失效后旧凭据被拒）与隔离/一致性反例共 14 项测试；同步修正 B 线台账文档编号引用为 `docs/15-run-ledger.md`。
 
 - 已批准计划支持独立试跑与失败恢复，保留已校验的产物，试跑结果和人工验收分开记录。
 
@@ -44,7 +44,7 @@
 - 编排层文案/环境变量改为 `SE_agent` 命名（`SE_AGENT_SAMPLE_SPEC`、`SE_AGENT_DATA_DIR`、`SE_AGENT_DASHBOARD_URL`）；审批库改为 `data/plan-approvals.sqlite3`。
 - 看板 `--plan` 改为必填；移除硬编码的 todo 案例标签，改用计划中的任务名与验收条件；证据中的 `executor` 改为如实记录配置模型名。
 - 同步更新 README、架构、需求、契约、计划、测试、规范、风险与迁移文档。
-- 离线测试从 11 项增至 158 项（编排层 42 项 + 交付清单/编码/导出包等 37 项 + 交付验收层 79 项），23 个测试文件。
+- 离线测试从 11 项增至 164 项（编排层与台账 47 项 + 交付清单/编码/导出包等 37 项 + 交付验收层 80 项），24 个测试文件。
 - CI 增加 Ubuntu 与 Windows 矩阵，并在测试后运行两个交付验收离线演示。
 
 ### Removed

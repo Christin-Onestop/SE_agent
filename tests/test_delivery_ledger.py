@@ -143,10 +143,10 @@ def test_missing_ledger_interface_raises_instead_of_silently_skipping(tmp_path, 
     acceptance = json.loads(paths["acceptance"].read_text(encoding="utf-8"))
 
     def unavailable():
-        raise LedgerError("当前分支尚无 Workflow.record_check；待 B 线统一运行台账合入 main 后才能登记")
+        raise LedgerError("当前环境没有 Workflow.record_check（统一运行台账接口不可用），无法登记")
 
     monkeypatch.setattr("se_agent.delivery.ledger._load_workflow", unavailable)
-    with pytest.raises(LedgerError, match="合入 main"):
+    with pytest.raises(LedgerError, match="台账接口不可用"):
         record_checks(RECEIPT, [(ACCEPTANCE_NODE, acceptance_check_args(acceptance))])
     with pytest.raises(LedgerError, match="没有 record_check"):
         record_checks(RECEIPT, [(ACCEPTANCE_NODE, acceptance_check_args(acceptance))], flow=object())
@@ -172,3 +172,43 @@ def test_cli_ledger_registers_evidence_with_injected_workflow(tmp_path, monkeypa
     assert [call["node"] for call in fake.calls] == [ACCEPTANCE_NODE, REVERIFY_NODE]
     assert fake.run_id == RECEIPT["run_id"]
     assert cli.main(["ledger", "--receipt", str(plan), "--plan"]) == 2
+
+
+def test_real_workflow_records_acceptance_and_reverification(tmp_path):
+    """B 线台账已合入 main：用真实 Workflow/Store 验证桥接能登记且受版本保护。"""
+    from se_agent.core.storage import Store
+    from se_agent.orchestration.plan import PlanError
+    from se_agent.orchestration.workflow import Workflow
+
+    plan = {
+        "plan_id": "P-D-LEDGER", "specification": "design",
+        "requirement_ids": ["R-001"],
+        "tasks": [{
+            "id": "H", "name": "review", "type": "human", "depends_on": [],
+            "requirements": ["R-001"], "outputs": ["report.md"], "acceptance": ["check"],
+        }],
+    }
+    store = Store(tmp_path / "ledger.db")
+    flow = Workflow("run-d", store)
+    receipt = flow.decide(plan, {"reviewer": "B", "decision": "approved"}, expected_generation=0)
+    paths = _evidence(tmp_path)
+    acceptance = json.loads(paths["acceptance"].read_text(encoding="utf-8"))
+    verification = json.loads(paths["verification"].read_text(encoding="utf-8"))
+    checks = [
+        (ACCEPTANCE_NODE, acceptance_check_args(acceptance)),
+        (REVERIFY_NODE, verification_check_args(verification)),
+    ]
+    assert record_checks(receipt, checks, flow=flow) == [ACCEPTANCE_NODE, REVERIFY_NODE]
+    events = [event for event in store.node_events("run-d", current_only=True)
+              if event["node"].startswith("acceptance.")]
+    assert [event["node"] for event in events] == [ACCEPTANCE_NODE, REVERIFY_NODE]
+    assert all(event["status"] == "passed" for event in events)
+    assert events[0]["evidence"] == checks[0][1]["evidence"]
+    assert events[0]["artifact_manifest_hash"] == checks[0][1]["manifest_hash"]
+    # 同一代次相同结论/证据重复提交由台账 event_key 去重。
+    record_checks(receipt, checks, flow=flow)
+    assert len(store.node_events("run-d")) == 4
+    # 上游返工失效后，旧凭据不能再登记下游证据（T3.4 的版本保护）。
+    flow.invalidate(expected_generation=1)
+    with pytest.raises(PlanError, match="审批已失效"):
+        record_checks(receipt, checks, flow=flow)

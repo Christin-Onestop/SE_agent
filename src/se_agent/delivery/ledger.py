@@ -1,13 +1,13 @@
 """把 D 线独立验收 / 干净复验结论登记到 B 线统一运行台账（可选桥接层）。
 
-对应 B 线 ``docs/14-run-ledger.md`` 的下游接口::
+对应 B 线 ``docs/15-run-ledger.md`` 的下游接口::
 
     flow.record_check(receipt, "acceptance.http", passed=...,
                       manifest_hash=..., evidence=...)
 
 依赖方向保持不变：``delivery`` 核心模块不导入 ``orchestration``。本模块只在
 ``record_*`` 被显式调用、且未注入 ``flow`` 时惰性导入 ``Workflow``；台账接口
-尚未合入的环境会抛出明确错误，**绝不静默跳过登记**（静默跳过会让台账看起来
+不可用的环境会抛出明确错误，**绝不静默跳过登记**（静默跳过会让台账看起来
 完整却没有下游证据）。
 
 登记前校验证据报告的类型、版本与哈希字段，避免把「模型说通过」或过期证据写进台账。
@@ -130,7 +130,7 @@ def _load_workflow() -> Any:
     workflow = getattr(module, "Workflow", None)
     if workflow is None or not hasattr(workflow, "record_check"):
         raise LedgerError(
-            "当前分支尚无 Workflow.record_check；待 B 线统一运行台账合入 main 后才能登记"
+            "当前环境没有 Workflow.record_check（统一运行台账接口不可用），无法登记"
         )
     return workflow
 

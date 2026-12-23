@@ -104,7 +104,7 @@ flowchart TD
 | `rtm.py` | 需求 → 模块 → 任务 → 测试 → 证据矩阵与 P0 缺口 | `build_rtm`、`render_rtm_markdown`、`RTMError` | 已实现（T2.5，D） |
 | `verify.py` | 确定性 zip、干净目录复验、篡改差异与验收记录比对 | `export_package`、`verify_package`、`VerificationError` | 已实现（T3.2/T3.3，D） |
 | `report.py` | 交付证据报告：汇总冻结包/验收/RTM/复验为自包含 HTML（T4.1 降级） | `collect_report`、`render_evidence_html`、`write_report_html` | 已实现（D） |
-| `ledger.py` | 统一运行台账可选桥接：验收/复验结论 → `Workflow.record_check` 参数 | `acceptance_check_args`、`verification_check_args`、`record_checks`、`LedgerError` | 已实现（T3.4 下游侧，D；真实登记待 B 线合入） |
+| `ledger.py` | 统一运行台账可选桥接：验收/复验结论 → `Workflow.record_check` 参数 | `acceptance_check_args`、`verification_check_args`、`record_checks`、`LedgerError` | 已实现（T3.4 下游侧，D；真实登记与版本保护已验证） |
 | `cli.py` / `__main__.py` | 命令行入口 `python -m se_agent.delivery` | `main` | 已实现（D） |
 
 依赖方向：`delivery` 只依赖标准库与同层模块，**不导入** `orchestration`、`requirements`、

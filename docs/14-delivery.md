@@ -254,7 +254,7 @@ uv run python examples/demo_campus_acceptance.py --json   # CI 用：临时目�
 
 ### 7.2 统一运行台账对接（`ledger.py`，T3.4 下游侧）
 
-B 线 `docs/14-run-ledger.md` 给出的下游接口是
+B 线 `docs/15-run-ledger.md` 给出的下游接口是
 `flow.record_check(receipt, node, *, passed, manifest_hash, evidence)`。D 线提供**可选桥接层**：
 
 - `acceptance_check_args` / `verification_check_args` 是纯函数，把验收/复验报告映射为登记参数：
@@ -271,8 +271,9 @@ B 线 `docs/14-run-ledger.md` 给出的下游接口是
 `tests/test_delivery_ledger.py` 用可注入的 fake flow 覆盖参数映射、拒绝伪造证据、
 双节点登记与「接口未就绪时明确报错」，因此 D 线测试不依赖 B 线分支是否合入 main。
 
-> 当前状态：桥接与测试已就绪；真实登记需 B 线 `feat/b-run-ledger` 合入 main 后，
-> 由持有 `ledger_receipt` 的批准版计划驱动。返工失效传播仍由 B 线 `Workflow.invalidate` 负责。
+> 当前状态：B 线台账已合入 main，`Workflow.record_check` 可用；`test_delivery_ledger.py` 用真实
+> `Store`/`Workflow` 验证双节点登记、`event_key` 去重与 `invalidate` 后旧凭据被拒。真实登记仍由
+> 持有 `ledger_receipt` 的批准版计划驱动，返工失效传播由 B 线 `Workflow.invalidate` 负责。
 
 ## 8. 需求与验收对应
 
@@ -284,7 +285,7 @@ B 线 `docs/14-run-ledger.md` 给出的下游接口是
 | FR-27 规格变更包与测试冻结 | `change_package.py`、`test.md`、`reapprove_package` + `test_delivery_change_package.py` | 已实现 |
 | FR-28 干净目录复验 | `verify.py`、`examples/demo_delivery.py` + `test_delivery_verify.py` | 已实现 |
 | FR-29 验收后篡改拦截 | `verify.py`（差异列表 + 不执行篡改代码）+ `test_delivery_verify.py` | 已实现 |
-| FR-30 返工失效传播（下游侧） | `ledger.py` + CLI `ledger` + `test_delivery_ledger.py` | 桥接已实现，待 B 线台账合入 |
+| FR-30 返工失效传播（下游侧） | `ledger.py` + CLI `ledger` + `test_delivery_ledger.py` | 桥接与真实登记已验证 |
 
 测试计划验收项：
 
@@ -297,7 +298,7 @@ B 线 `docs/14-run-ledger.md` 给出的下游接口是
 | AC-11 | 修复循环不得改测试 | 部分：冻结测试文件哈希校验 + 重新审批；自动修复循环属编码侧 |
 | AC-12 | 零用例/全跳过不算通过 | 矩阵非空校验；`test_acceptance.py::test_command_output_judgement_rejects_zero_or_skipped_tests`（10 组）；静态检测 `assert True` 未做 |
 | AC-22 | 验收执行环境隔离与证据链一致性 | `test_delivery_acceptance.py`（宿主 Python 路径/代理/凭据不泄漏）、`test_delivery_report.py`、`test_delivery_verify.py`（旧包证据被拒） | 已有 |
-| AC-23 | 台账可选桥接（FR-30） | `test_delivery_ledger.py`、`examples/demo_campus_acceptance.py` 产出 `ledger_checks.json` | 已有（真实登记待 B 线合入） |
+| AC-23 | 台账可选桥接（FR-30） | `test_delivery_ledger.py`、`examples/demo_campus_acceptance.py` 产出 `ledger_checks.json` | 已有（真实 Workflow/Store 登记已验证） |
 
 ## 9. 当前边界与未做项
 
@@ -305,9 +306,9 @@ B 线 `docs/14-run-ledger.md` 给出的下游接口是
   配合 `rtm.md`、`acceptance.json`、`verification.json`；未做交互式 Streamlit 页面与
   「一键复验按钮」（复验仍走 `verify` 子命令，避免把展示页写成新的判定入口）。
 - **未做 T5.2 浏览器关键路径 smoke**（P2）：`manual` 用例只记录 `not_run`，不会被自动判定通过。
-- **台账联动为可选桥接，待上游合入**：`ledger.py` 与 CLI `ledger`、7 项离线测试已就绪，
-  但真实登记需要 B 线 `feat/b-run-ledger` 合入 main 后提供 `Workflow.record_check` 与
-  `ledger_receipt`；规格/计划变更自动失效仍由 B 线 `Workflow.invalidate` 负责，D 线不代写台账。
+- **台账联动为可选桥接，不代写台账**：`ledger.py` 与 CLI `ledger`、8 项离线测试已就绪，
+  真实登记需由持有 `ledger_receipt` 的批准版计划调用；规格/计划变更自动失效由 B 线
+  `Workflow.invalidate` 负责，D 线只在验收完成后登记结论。
 - **未静态识别空断言**（AC-12 部分）：目前只按命令输出与退出码判定 pytest/unittest 有效通过数；
   `assert True` 这类弱断言需人工评审或后续 AST 检查。
 - 静态检查 `assert True` 在个别测试函数里用于夹具（如冻结文件内容），不作为验收结论。
