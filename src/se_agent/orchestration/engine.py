@@ -54,8 +54,15 @@ class Orchestrator:
         *,
         recover_running: bool = False,
         trial: bool = False,
+        ledger: Path | None = None,
     ) -> None:
         validate_plan(plan)
+        self.ledger = None
+        if "ledger_receipt" in plan:
+            from .workflow import ledger_path
+            self.ledger = ledger or ledger_path()
+            if not self.ledger.is_file():
+                raise PlanError("找不到审批台账")
         self.plan = plan
         self.trial = trial
         self.specification = plan.get("specification", "")
@@ -78,7 +85,12 @@ class Orchestrator:
         db = sqlite3.connect(self._db_path, timeout=10, isolation_level=None)
         db.row_factory = sqlite3.Row
         try:
+            if self.ledger:
+                db.execute("ATTACH DATABASE ? AS ledger", (str(self.ledger),))
             db.execute("BEGIN IMMEDIATE")
+            if self.ledger:
+                from .workflow import verify_receipt
+                verify_receipt(db, self.plan)
             yield db
             db.execute("COMMIT")
         except BaseException:
@@ -94,6 +106,11 @@ class Orchestrator:
         db = sqlite3.connect(self._db_path, timeout=10)
         db.row_factory = sqlite3.Row
         try:
+            if self.ledger:
+                from .workflow import verify_receipt
+                db.execute("ATTACH DATABASE ? AS ledger", (str(self.ledger),))
+                db.execute("BEGIN")
+                verify_receipt(db, self.plan)
             rows = db.execute("SELECT * FROM task_state").fetchall()
         finally:
             db.close()
@@ -507,8 +524,8 @@ class Orchestrator:
             )
         self._event(db, record.task_id, event, detail)
 
-    @staticmethod
     def _event(
+        self,
         db: sqlite3.Connection,
         task_id: str,
         event: str,
@@ -517,6 +534,41 @@ class Orchestrator:
         db.execute(
             "INSERT INTO task_events(task_id,event,detail) VALUES (?,?,?)",
             (task_id, event, detail),
+        )
+
+        if self.ledger:
+            self._mirror_event(db, task_id, event, detail)
+
+    def _mirror_event(self, db, task_id, event, detail):
+        from .contracts import content_hash
+
+        receipt = self.plan["ledger_receipt"]
+        task = self._tasks[task_id]
+        record = self._read_record(db, task_id)
+        evidence = manifest = tokens = model = None
+        if record.result and task["type"] != "human" and record.status in {
+            TaskStatus.ARTIFACT_VERIFIED, TaskStatus.DONE, TaskStatus.AWAITING_ACCEPTANCE
+        }:
+            path = Path(record.result)
+            if path.is_file() and path.name == "evidence.json":
+                try:
+                    data = json.loads(path.read_text(encoding="utf-8-sig"))
+                except (ValueError, OSError):
+                    data = None
+                if isinstance(data, dict):
+                    evidence, manifest = str(path), content_hash(data)
+                    model = data.get("executor")
+                    if event == "result_submitted":
+                        tokens = data.get("tokens")
+        node = ("trial." if self.trial else "task.") + task_id
+        db.execute(
+            "INSERT INTO ledger.node_events(run_id,generation,node,attempt,status,input_hash,"
+            "output_hash,artifact_manifest_hash,model,tokens,evidence,finished_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,CASE WHEN ? THEN NULL ELSE CURRENT_TIMESTAMP END)",
+            (receipt["run_id"], receipt["generation"], node, record.attempts, event,
+             content_hash([receipt["decision"]["plan_hash"], task]),
+             manifest or (content_hash(detail) if detail else None), manifest, model, tokens,
+             evidence, record.status == TaskStatus.RUNNING),
         )
 
     def _dependencies_done(self, db: sqlite3.Connection, task_id: str) -> bool:

@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 
 from se_agent.core.models import configured_model
 
-from .agent import ModelRequestError, request_json
+from .agent import ModelRequestError, request_json, response_tokens
 from .engine import TaskStatus
 from .plan import PlanError
 
@@ -50,6 +50,7 @@ def execute_agent(engine, task, root):
             "dependencies": context,
             "上次失败或退回原因": previous_result,
         }
+        response_tokens.set(None)
         response, raw = request_json(
             "Only generate task.outputs, never other output_owners files. Reference their exact paths. Implement this task. Return a JSON object with files mapping relative path to complete "
             "UTF-8 source text. Generate exactly the declared outputs. Use the dependency files as "
@@ -96,6 +97,7 @@ def execute_agent(engine, task, root):
                         "syntax: " + name for name in files if name.endswith(".py")
                     ],
                     "executor": _executor_label(),
+                    "tokens": response_tokens.get(),
                     "behavior_verified": False,
                 },
                 ensure_ascii=False,

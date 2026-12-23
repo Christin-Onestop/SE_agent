@@ -35,6 +35,23 @@ class Store:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript("""
+                CREATE TABLE IF NOT EXISTS flow_heads (
+                    run_id TEXT PRIMARY KEY, generation INTEGER NOT NULL,
+                    spec_hash TEXT NOT NULL, plan_hash TEXT NOT NULL, approval_hash TEXT
+                );
+                CREATE TABLE IF NOT EXISTS flow_decisions (
+                    run_id TEXT NOT NULL, generation INTEGER NOT NULL, payload TEXT NOT NULL,
+                    PRIMARY KEY(run_id,generation)
+                );
+                CREATE TABLE IF NOT EXISTS node_events (
+                    id INTEGER PRIMARY KEY, run_id TEXT NOT NULL, generation INTEGER NOT NULL,
+                    node TEXT NOT NULL, attempt INTEGER NOT NULL, status TEXT NOT NULL,
+                    input_hash TEXT NOT NULL, output_hash TEXT, artifact_manifest_hash TEXT,
+                    model TEXT, tokens INTEGER CHECK(tokens >= 0), evidence TEXT,
+                    started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, finished_at TEXT,
+                    invalidated_at TEXT, event_key TEXT, UNIQUE(run_id,generation,event_key)
+                );
+                CREATE INDEX IF NOT EXISTS node_history ON node_events(run_id,generation,node);
                 CREATE TABLE IF NOT EXISTS runs (
                     id TEXT PRIMARY KEY, created REAL NOT NULL, config TEXT NOT NULL,
                     status TEXT NOT NULL, stage TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0,
@@ -618,3 +635,15 @@ class Store:
                     (run_id,),
                 )
             ]
+
+    def node_events(self, run_id: str, *, current_only: bool = False) -> list[dict]:
+        query = "SELECT * FROM node_events WHERE run_id=?"
+        if current_only:
+            query += " AND invalidated_at IS NULL"
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(query + " ORDER BY id", (run_id,))]
+
+    def flow_head(self, run_id: str) -> dict | None:
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM flow_heads WHERE run_id=?", (run_id,)).fetchone()
+            return dict(row) if row else None

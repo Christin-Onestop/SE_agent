@@ -13,3 +13,4 @@
 | [0002](0002-copy-shared-kernel.md) | 只迁入需求层依赖的共享内核 | 已接受 | 2026-12-17 |
 | [0003](0003-adopt-assignment2-orchestrator.md) | 迁入 assignment-2 编排层并剔除书店模板演示 | 已接受 | 2026-12-17 |
 | [0004](0004-reference-positioning.md) | 相对参考项目 Harnessless 的定位与边界 | 已接受 | 2026-12-17 |
+| [0005](0005-run-ledger.md) | 编排入口与版本化运行台账 | B 线提议 | 2026-12-23 |
