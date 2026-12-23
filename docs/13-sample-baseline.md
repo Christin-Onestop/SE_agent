@@ -69,7 +69,11 @@ campus-study/
 | R-006 | 关键词模糊匹配（忽略大小写） |
 
 - 出题原则：D 独立出题，不与 C 同源（见 `docs/05-collaboration.md` §4）。
-- 待 C 交付代码 + `manifest.json` 后，用 `verify_manifest()` + 上述用例做独立验收。
+- **已实现（D 线，2026-12-23）**：`examples/demo_campus_acceptance.py` 按上表独立出题
+  6 例（5 个 unittest 命令用例 + 1 个 HTTP 用例），对上述参考实现 + `manifest.json`
+  跑 `verify_manifest()` → 冻结测试矩阵与变更包 → 独立验收 → RTM → 导出 → 干净目录复验 →
+  「改代码并重建清单」篡改反例，并产出 `report.html`；命令与文档见
+  [14-delivery.md](14-delivery.md) 第 7 节。CI 中运行该演示的临时目录版本。
 
 ## 3. 为什么这样能并行
 

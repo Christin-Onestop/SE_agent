@@ -2,10 +2,10 @@
 
 ## 1. 质量目标与当前基线
 
-- 当前（0.1.0，2026-12-17）：7 个测试文件、**42 项离线单元测试全部通过**（约 6 秒）；`ruff check .` 0 问题；43 个包/模块可 `import`（导入 Streamlit 页面模块会打印无上下文的警告，不影响退出码）。
-- 测试分布：需求层规则 7 项 + 冒烟 4 项；编排层 `test_orchestration_plan.py`（9 例，含参数化）、`test_orchestration_engine.py`（7 项）、`test_orchestration_agent_executor.py`（7 项）、`test_orchestration_contracts.py`（8 项）。
+- 当前（2026-12-23，D 线交付验收层合入后）：22 个测试文件、**145 项离线单元测试全部通过**（Windows 本机全量约 2–4 分钟，包含真实子进程与 HTTP 服务用例）；`ruff check .` 0 问题。其中 D 线新增 66 项：`test_delivery_test_matrix.py` 10、`test_delivery_change_package.py` 6、`test_delivery_acceptance.py` 20、`test_delivery_rtm.py` 7、`test_delivery_verify.py` 10、`test_delivery_cli.py` 3、`test_delivery_tokens.py` 3、`test_delivery_report.py` 5、`test_delivery_interop.py` 2。
+- 原有分布：需求层规则 7 项 + 冒烟 4 项；交付清单 11 项；编排层 `test_orchestration_plan.py`（9 例，含参数化）、`test_orchestration_engine.py`（7 项）、`test_orchestration_agent_executor.py`（7 项）、`test_orchestration_contracts.py`（8 项）。
 - 目标：快测（unit）< 60 秒；CI 只跑不依赖真实模型的测试；每次缺陷修复先补一个会先失败、修复后通过的回归用例。
-- 覆盖率：核心规则（聚类、校验、异议、评分、收敛、签署、追踪、计划校验、状态机、证据哈希）以“关键分支都有反例”为标准，不追求数字；新增代码优先补测试。
+- 覆盖率：核心规则（聚类、校验、异议、评分、收敛、签署、追踪、计划校验、状态机、证据哈希、冻结测试、验收判定、RTM、复验差异）以“关键分支都有反例”为标准，不追求数字；新增代码优先补测试。
 
 ## 2. 测试分层
 
@@ -33,7 +33,8 @@ uv run pytest tests/test_package_smoke.py -q
 uv run ruff check .
 ```
 
-- 测试文件命名 `tests/test_<主题>.py`；夹具放 `tests/requirement_helpers.py`，不要跨测试文件互相 import 测试模块；编排层使用 `tests/fixtures/todo-plan.json` 与临时目录/SQLite。
+- 测试文件命名 `tests/test_<主题>.py`；夹具放 `tests/requirement_helpers.py`（需求/编排）与 `tests/delivery_helpers.py`（交付验收最小示例项目），不要跨测试文件互相 import 测试模块；编排层使用 `tests/fixtures/todo-plan.json` 与临时目录/SQLite。
+- 交付层测试要点：在 `tmp_path` 生成最小规格、交付目录、独立验收测试与变更包；命令用例必须用 `sys.executable`（不要写死 `python`）；HTTP 用例用 `{port}` 占位符自动分配端口；验收在临时副本执行，测试后断言交付目录清单未被改写。
 - 需真实模型的步骤（`decompose`、`quality-decompose`、`agent-run`）只在测试中用 monkeypatch 替换 `request_json`；本地手工演示需配置 `.env`，不要写入 CI。
 - 离线验证 CLI 子命令示例：`PYTHONPATH=src python -m se_agent.orchestration import-spec ...`、`validate`、`verify-handoff`。
 - 用 `pytest.raises(ValueError, match="...")` 断言校验错误信息中的关键词。
@@ -54,12 +55,16 @@ uv run ruff check .
 | AC-04 | mock 全流程产出规格（M0.2/M1） | 运行 `examples/demo_requirements.py`（待建） | 无网络产出 `DesignSpecification`，不调用真实 API | 规划 |
 | AC-05 | 节点/运行台账（M1） | 重跑同一输入两次 | 记录节点、哈希、模型、状态；无伪造通过 | 规划 |
 | AC-06 | 审批绑定哈希（M2） | 修改规格/计划后沿用旧批准 | 拒绝并提示版本不匹配 | 规划 |
-| AC-07 | 独立测试冻结（M2） | 构建方尝试改测试文件 | 拒绝或要求重新审批 | 规划 |
-| AC-08 | RTM 覆盖（M2） | 删除某 P0 需求的测试 | 覆盖检查失败 | 规划 |
-| AC-09 | 干净目录复验（M3） | 导出包解压到全新临时目录并离线重跑 | 与验收结论一致；记录包哈希 | 规划 |
-| AC-10 | 验收后篡改（M3） | 修改任一交付文件后运行复验 | 失败并列出差异文件（单任务 evidence 与交接包层已覆盖，见 AC-15/AC-17；整体目录复验仍规划） | 部分 |
-| AC-11 | 修复循环不得改测试（M2/M3） | 构造需要修 bug 的场景 | 修改测试需审批；仅改代码可通过修复 | 规划 |
-| AC-12 | 零用例/空断言/跳过不算通过（M2） | 构造空测试、`assert True`、全跳过 | 判定失败或未验证，不得标记 passed（编排层 `behavior_verified=false` 已如实标注，无自动运行测试） | 规划 |
+| AC-07 | 独立测试冻结（M2） | 构建方尝试改测试文件 | 拒绝或要求重新审批 | 已有（`test_delivery_acceptance.py` 冻结文件改动/同名冲突被拒；`test_delivery_change_package.py` 重新审批记录历史） |
+| AC-08 | RTM 覆盖（M2） | 删除某 P0 需求的测试 | 覆盖检查失败 | 已有（`test_delivery_rtm.py` 缺任务/缺测试/未通过/待验收缺口） |
+| AC-09 | 干净目录复验（M3） | 导出包解压到全新临时目录并离线重跑 | 与验收结论一致；记录包哈希 | 已有（`test_delivery_verify.py`、`examples/demo_delivery.py`） |
+| AC-10 | 验收后篡改（M3） | 修改任一交付文件后运行复验 | 失败并列出差异文件 | 已有（改文件/删除/新增/改清单/改冻结测试并重建清单/改验收记录，见 `test_delivery_verify.py`） |
+| AC-11 | 修复循环不得改测试（M2/M3） | 构造需要修 bug 的场景 | 修改测试需审批；仅改代码可通过修复 | 部分（冻结测试哈希校验 + 重新审批已实现；自动修复循环属编码侧） |
+| AC-12 | 零用例/空断言/跳过不算通过（M2） | 构造空测试、`assert True`、全跳过 | 判定失败或未验证，不得标记 passed | 部分（矩阵非空；pytest/unittest 0 通过或全跳过判失败；静态识别 `assert True` 未做） |
+| AC-18 | 交付验收闭环离线演示（M2/M3） | `uv run python examples/demo_delivery.py --out data/delivery-demo` | 验收 6/6、RTM 6/6、复验通过、篡改后失败并指出差异 | 已有（CI 也运行无 `--out` 的临时目录版本） |
+| AC-19 | 交付验收隔离与离线 | `test_delivery_acceptance.py` | 验收不改交付目录；子进程无模型密钥；超时与零通过判失败；zip 路径穿越/符号链接被拒 | 已有 |
+| AC-20 | 交付证据报告（M2/M3） | `uv run python -m se_agent.delivery report ...` | 自包含 HTML 汇总冻结包/验收/RTM/复验；未提供的证据显示「未提供」；过期证据被拒；动态文本转义 | 已有（T4.1 降级实现，`test_delivery_report.py`） |
+| AC-21 | 基准样例独立出题验收与导出包互操作（M3） | `examples/demo_campus_acceptance.py`、`test_delivery_interop.py` | 用基准规格与 C 线参考实现跑 6 例独立验收、RTM 6/6、复验通过、重建清单篡改被拦截；C/D 两套导出包共用清单且哈希变化如实报错 | 已有 |
 
 ## 6. 缺陷分级
 

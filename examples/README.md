@@ -80,6 +80,28 @@ extract_and_verify("out/deliver.zip", "out/extracted")                # 解压 +
 - 导出包含 `manifest.json`（逐文件 SHA-256 + 根哈希）与 `package.json`（来源元信息）；
 - 解压复验重算清单，任何篡改（改/增/删文件、改清单）都会被拒绝。
 
+D 线交付验收演示（离线、不调模型、不读密钥）：
+
+```bash
+# 最小示例项目：冻结测试 → 独立验收 → RTM → 导出 → 干净目录复验 → 篡改拦截
+uv run python examples/demo_delivery.py --out data/delivery-demo
+
+# 基准样例实战：用 campus-study-design.json 与 C 线参考实现做独立出题验收
+uv run python examples/demo_campus_acceptance.py --out data/campus-acceptance
+uv run python examples/demo_campus_acceptance.py --json   # 单行运行记录（CI 用）
+```
+
+- `demo_campus_acceptance.py` 的 6 个用例（5 个 D 独立 unittest 命令用例 + 1 个真实 HTTP 用例）
+  从基准规格的验收条件推导，与 C 的 `tests/test_campus_study_reference.py` 不同源；
+- 演示覆盖「改代码后重建清单」的篡改反例：清单自洽也不能掩盖验收与记录比对失败；
+- 产物含 `test_matrix.json`、`plan.json`、`change_package/`、`acceptance/`、`rtm.json`/`rtm.md`、
+  `delivery.zip`、`verify/verification.json`、`tamper/`、`report.html` 与 `run_record.json`；
+- `report.html` 由 `python -m se_agent.delivery report` 同款逻辑生成（T4.1 降级实现），
+  自包含、无外部资源，未提供的证据显示「未提供」，说明见 [14-delivery.md](../docs/14-delivery.md)。
+
+分步命令行（`build-matrix` / `freeze` / `accept` / `rtm` / `export` / `verify` / `reapprove` /
+`report`）见 `python -m se_agent.delivery --help` 与文档第 7 节。
+
 规划中的示例（M1 完成时补齐）：
 
 - `ideas/study-room.md`：校园自习空间查询想法

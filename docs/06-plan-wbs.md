@@ -6,8 +6,9 @@
 
 - **已完成（迁入方式）**：T2.1 规格 → 任务计划（结构校验、依赖无环、需求覆盖）已由 `assignment-2` 编排层迁入到 `src/se_agent/orchestration/`，并在 `tests/test_orchestration_*.py` 有离线测试；同时迁入计划质量循环（分解/审核/修订）、人工批准页、SQLite 状态机、执行 Agent 证据与交接包导出/离线校验（详见 [11-orchestration.md](11-orchestration.md)）。
 - **C 线已完成**：T2.3 交付物清单（`delivery/manifest.py`，逐文件 SHA-256 + 根哈希 + 篡改校验）；样例参考实现 `examples/deliverables/campus-study/`（对照基准样例规格的 3 模块/2 接口/6 验收条件，纯标准库，6 例离线测试通过），作为代码生成金标准与 D 验收靶子；T5.1 工具循环编码（`delivery/coder.py`，读→改→跑测试，模型函数可注入、补丁路径 fail-closed）。**T4.2 端到端预演脚本骨架** `examples/e2e_dry_run.py` 已离线跑通：准备缺文件工作目录 → 注入自定位测试 → `tool_loop` 补丁生成代码 → `build_manifest` 出清单 → `verify_manifest` 复验，运行记录如实记录耗时/token/根哈希；真实端到端仅需替换 `patch_fn` 与 `test_command` 两处。**T3.1 导出包骨架** `delivery/package.py` 已实现：目录/ZIP 打包 + `extract_and_verify` 解压复验，用 `delivery.manifest` 固化交付物（含 package.json 元信息），为 D 的干净目录复验（T3.2）与篡改拦截（T3.3）铺好地基。
+- **D 线已完成（交付验收层，2026-12-23 合入基线核对）**：T2.4 独立验收（`delivery/acceptance.py` + 冻结测试矩阵 `test_matrix.py`）、T2.5 RTM（`delivery/rtm.py`）、T2.6 规格变更包与测试冻结（`delivery/change_package.py`）、T3.2 干净目录复验（`delivery/verify.py` + CLI）、T3.3 篡改拦截反例测试，以及 `examples/demo_delivery.py` 与 `examples/demo_campus_acceptance.py`（基准规格 + C 线参考实现的独立出题验收）、`delivery/report.py`（T4.1 降级实现）与 `docs/14-delivery.md`；66 项离线测试覆盖。D 线的 `export_package` 与 C 线 `delivery/package.py`（T3.1 骨架）共用 `manifest.json` 比对基准，互操作与哈希变化边界由 `test_delivery_interop.py` 覆盖。
 - **部分完成**：T2.2 人工批准与哈希绑定——审批页把决定绑定到审核记录哈希、交接包带 `plan_hash`/`content_hash`，但尚未与统一运行台账（T1.3）及上游变更失效联动。
-- **仍需自研**：T1.1–T1.5（需求层阶段契约与统一台账、mock 全流程 demo）、T2.4–T2.6（独立验收、RTM、规格变更包与测试冻结）、T3.*（干净目录复验与篡改拦截）、T4.*、T5.1（工具循环编码）。
+- **仍需自研**：T1.1–T1.5（需求层阶段契约与统一台账、mock 全流程 demo）、T2.2 台账联动、T3.4 返工失效传播、T4.1 交互式交付/验收页面（CLI + 自包含 HTML/JSON 报告已按剪裁落地）、T4.2 真实模型端到端与 T4.3 文档收尾；P2（T5.2/T5.3）有余力再做。
 - 编排层迁入改变了一条依赖：T1.2/T1.3 不再阻塞 T2.1，但独立验收/复验仍必须依赖 T2.3 与统一台账。
 - **定位更新（2026-12-17）**：依据参考项目 Harnessless，项目正式定位为"协助软件工程全过程的智能体"，新增 T2.6（规格变更包与测试冻结，P0）与 T5.3（跨模型独立审校，P2），均吸收自参考项目的"证据/诚实状态"内核而非平台形态（见 ADR-0004）。
 
@@ -37,14 +38,14 @@
 | T2.1 | 规格 → 任务计划：结构校验、依赖无环、需求覆盖 | `planning/` + 测试 | T1.2 | 3 | B | P0（已完成，迁入 `orchestration/`） |
 | T2.2 | 人工批准绑定规格/计划哈希；上游变更失效检查 | 单测 + 台账字段 | T2.1, T1.3 | 1.5 | B | P0（部分：审批与计划哈希已有，台账联动待补） |
 | T2.3 | 交付物清单：目录逐文件 SHA-256 + 根哈希 | `delivery/manifest.py` + 测试 | T1.3 | 1.5 | C | P0（已完成） |
-| T2.4 | 独立验收：按规格验收条件生成并执行 HTTP/命令行用例；测试冻结 | `delivery/acceptance.py` + 测试 | T2.1 | 3 | D | P0 |
-| T2.5 | RTM：需求→任务→测试→证据矩阵与覆盖校验 | `delivery/rtm.py` + 输出样例 | T2.1, T2.4 | 1.5 | A/D | P0 |
-| T2.6 | 规格变更包与测试冻结：把 `test.md`（测试矩阵/边界用例）固化为一等产物并与 spec 一同冻结 | `delivery/` 测试产物模型 + 冻结校验 | T2.1 | 1.5 | D | P0（FR-27，吸收参考项目 Harnessless） |
+| T2.4 | 独立验收：按规格验收条件生成并执行 HTTP/命令行用例；测试冻结 | `delivery/acceptance.py` + 测试 | T2.1 | 3 | D | P0（已完成） |
+| T2.5 | RTM：需求→任务→测试→证据矩阵与覆盖校验 | `delivery/rtm.py` + 输出样例 | T2.1, T2.4 | 1.5 | A/D | P0（已完成） |
+| T2.6 | 规格变更包与测试冻结：把 `test.md`（测试矩阵/边界用例）固化为一等产物并与 spec 一同冻结 | `delivery/` 测试产物模型 + 冻结校验 | T2.1 | 1.5 | D | P0（已完成，FR-27） |
 | T3.1 | 导出包（目录/ZIP）与干净临时目录解压 | `delivery/package.py` | T2.3 | 1.5 | B | P0（C 线已完成导出包骨架） |
-| T3.2 | 离线复验命令：重跑测试/HTTP 并比对清单哈希 | `delivery/verify.py` + CLI | T2.3, T2.4, T3.1 | 3 | D | P0 |
-| T3.3 | 篡改拦截反例测试（改一文件/改测试/改期望） | 测试用例 | T3.2 | 1.5 | D | P0 |
+| T3.2 | 离线复验命令：重跑测试/HTTP 并比对清单哈希 | `delivery/verify.py` + CLI | T2.3, T2.4, T3.1 | 3 | D | P0（已完成） |
+| T3.3 | 篡改拦截反例测试（改一文件/改测试/改期望） | 测试用例 | T3.2 | 1.5 | D | P0（已完成） |
 | T3.4 | 返工失效传播：规格/计划变更使下游审批与证据失效 | 单测 + 台账 | T1.3, T2.2 | 2 | B | P1 |
-| T4.1 | 交付与验收页面（证据、RTM、哈希、复验按钮） | `ui/` 或 Streamlit 页 | T3.2 | 3 | D | P1 |
+| T4.1 | 交付与验收页面（证据、RTM、哈希、复验按钮） | `delivery report` + 自包含 HTML/JSON 报告 | T3.2 | 3 | D | P1（按 §5 剪裁降级实现：命令行 + 报告，交互式页面与一键复验按钮未做） |
 | T4.2 | 真实模型端到端 1 次：记录调用/token/耗时/产物哈希 | 运行记录 + 演示材料 | M3 | 1.5 | A/B/C/D | P0 |
 | T4.3 | 文档收尾、已知限制、答辩稿与演示彩排 | README、报告、演示脚本 | 全部 | 2 | A | P0 |
 | T5.1 | 工具循环编码（读/改/跑测试）与补丁校验 | `delivery/coder.py` | M3 有余力 | 4 | C | P2（已完成） |

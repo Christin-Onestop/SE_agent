@@ -19,6 +19,7 @@
 | 11 | [11-orchestration.md](11-orchestration.md) | 任务编排层：流程、状态机、证据不变量、CLI/界面与限制 | 开发、测试 |
 | 12 | [12-handoff-contract.md](12-handoff-contract.md) | 规格与交接包 0.1 契约（人类可读版） | 开发、下游验收 |
 | 13 | [13-sample-baseline.md](13-sample-baseline.md) | 全组开发基准样例规格与三线并行分工说明 | B、C、D |
+| 14 | [14-delivery.md](14-delivery.md) | 交付与独立验收：测试冻结、变更包、验收、RTM、干净目录复验与篡改拦截 | 开发、测试 |
 
 ## 其他目录
 
