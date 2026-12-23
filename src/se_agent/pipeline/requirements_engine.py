@@ -3,7 +3,7 @@
 这是 pipeline 的 requirements 阶段在「无现成规格」时的驱动引擎。它复用
 ``requirements`` 层的规则函数与 ``core`` 的 ``Store`` / ``ModelRunner``，
 把原仓库 ``integration/workflow.py`` 里 3000+ 行的状态机收敛为一条可离线验证的
-主线（legacy 路径，``decision_policy`` 关闭）：
+主线：
 
     idea → frame → problem_explore → problem_definition
          → diverge(4 角色) → cluster → synthesize → shortlist
@@ -14,9 +14,15 @@
 写回黑板 → ``Store.publish`` 落版本。模型调用在 ``mode="mock"`` 时由
 ``core/mock.py`` 提供固定场景，可离线端到端跑通；真实模型只需配置密钥。
 
+决策策略（``decision_policy``）：当 ``RunConfig.decision_policy=True`` 时，
+黑板 ``deliberation.delegated_decisions`` 置位，``select`` 阶段走
+``preflight`` 更严判定；存在 P1 级异议或共识不足时调用 ``adjudicate``
+裁决收口（产出 ``adjudicate`` 决策并把异议移入已裁决），否则如实停在
+``partial``。关闭时走 legacy ``evaluate`` 路径。
+
 诚实边界：引擎在收敛不达标时以 ``ConvergenceResult`` 记录原因并返回
-``status``，不伪造「已收敛」；产出规格前必须通过 ``scope_contract.validate_content``
-的校验，任何校验失败都不静默覆盖。
+``status="partial"``，不伪造「已收敛」；产出规格前必须通过
+``scope_contract.validate_content`` 的校验，任何校验失败都不静默覆盖。
 """
 
 from __future__ import annotations
@@ -41,15 +47,20 @@ from se_agent.core.schemas import (
     digest,
 )
 from se_agent.core.storage import Store
+from se_agent.requirements import decision_policy, phases, traceability
 from se_agent.requirements import deliberation as rules
-from se_agent.requirements import phases, traceability
 from se_agent.requirements.chat import UNDECIDED
-from se_agent.requirements.convergence import DeliberationController
+from se_agent.requirements.convergence import DeliberationController, candidate_deliberation
 from se_agent.requirements.scope_contract import validate_content
+from se_agent.requirements.trade_study import role_scores
 
 
 class RequirementsError(RuntimeError):
     """需求论证失败（无候选、收敛不达标或规格校验不过）。"""
+
+
+class _PartialConvergence(Exception):
+    """论证停在 partial（裁决门或签署门未通过），用于短路主流程并如实返回状态。"""
 
 
 class RequirementsEngine:
@@ -70,7 +81,9 @@ class RequirementsEngine:
         board = Blackboard(
             idea=idea,
             frame=Frame.model_validate(UNDECIDED),
-            deliberation=Deliberation(),
+            deliberation=Deliberation(
+                delegated_decisions=self.config.decision_policy,
+            ),
             engineering=Engineering(source_text=idea, max_parallel=self.config.max_parallel_tasks),
         )
         run_id = self.store.create(board, self.config, name or idea[:40])
@@ -108,14 +121,27 @@ class RequirementsEngine:
             revision = self._publish(run_id, revision, "score", board)
             self._select(board)
             revision = self._publish(run_id, revision, "select", board)
+            if board.outcome == "partial":
+                raise _PartialConvergence(board.stop_reason or "决策策略未通过裁决门")
 
             self._draft(board)
             revision = self._publish(run_id, revision, "draft", board)
             self._signoff(board, model)
             revision = self._publish(run_id, revision, "signoff", board)
+            if board.outcome == "partial":
+                raise _PartialConvergence(board.stop_reason or "签署未达收口门槛")
 
             spec = self._requirements_spec(board, model)
             revision = self._publish(run_id, revision, "requirements_spec", board)
+        except _PartialConvergence:
+            self.store.finish(run_id, "partial")
+            return {
+                "spec": None,
+                "board": board,
+                "run_id": run_id,
+                "status": "partial",
+                "reason": board.stop_reason,
+            }
         finally:
             model.close()
 
@@ -227,7 +253,26 @@ class RequirementsEngine:
         board.decisions.append(record)
         # 生成设计决策（ADR），供规格溯源与收敛判定使用。
         traceability.record_selection(board, selected, record, self.config)
-        board.deliberation.convergence = controller.evaluate(board, selected, signed=False)
+
+        # 裁决门：开启决策策略时走 preflight（含裁决），否则走 evaluate 的 legacy 判定。
+        if decision_policy.enabled(board):
+            if candidate_deliberation(board, selected).scoring_eligible:
+                opposition = {
+                    role for role, row in role_scores(board, selected).items()
+                    if row.stance == "oppose"
+                } if rules.consensus(board, selected.id) < self.config.min_consensus else set()
+                decision_policy.adjudicate(board, selected, record, roles=opposition)
+            verdict = controller.preflight(board, selected, signed=False)
+            if verdict.status not in {"CONTINUE", "CONDITIONAL"}:
+                board.outcome, board.stop_reason = "partial", verdict.reason
+        else:
+            verdict = controller.evaluate(board, selected, signed=False)
+            if verdict.status == "HUMAN_REQUIRED" and "USER-GOAL" not in verdict.pending_ids:
+                # 存在需人工裁决的价值/需求异议：legacy 路径下无裁决机制，如实停下。
+                board.outcome, board.stop_reason = "partial", verdict.reason
+            elif verdict.status not in {"CONTINUE", "CONDITIONAL"}:
+                board.outcome, board.stop_reason = "partial", verdict.reason
+        board.deliberation.convergence = verdict
 
     def _draft(self, board: Blackboard) -> None:
         selection = next(item for item in reversed(board.decisions) if item.kind == "select")
@@ -257,7 +302,9 @@ class RequirementsEngine:
         board.review_snapshot_hash = digest(proposal.model_dump())
         verdict = DeliberationController(self.config).evaluate(board, option, signed=True)
         board.deliberation.convergence = verdict
-        if verdict.status not in {"CONVERGED", "CONDITIONAL"}:
+        # 签署收口：CONVERGED/CONDITIONAL 为正常通过；开启决策策略时裁决通过的
+        # ADJUDICATED 也算收口；其余（STAGNATED/HUMAN_REQUIRED/INFEASIBLE）如实停在 partial。
+        if verdict.status not in {"CONVERGED", "CONDITIONAL", "ADJUDICATED"}:
             board.outcome, board.stop_reason = "partial", verdict.reason
             return
         # 方案确认：签署通过后批准选中的设计决策，供规格溯源使用。

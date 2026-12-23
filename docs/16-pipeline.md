@@ -126,7 +126,7 @@ spec = outcome["spec"]  # DesignSpecification
 
 ## 6. 已知限制与后续工作
 
-1. **论证循环为最小主线**：`RequirementsEngine` 复用了 `requirements` 层核心函数，实现了 idea → 规格的完整主线，但尚未接入原仓库的高级机制（funnel 漏斗收敛、`decision_policy` 决策策略、`trade_study` 评分反馈、`assumption_review` 假设复核等）；这些可在真实模型下按需补全。
+1. **论证循环为最小主线**：`RequirementsEngine` 复用了 `requirements` 层核心函数，实现了 idea → 规格的完整主线，并已接入 `decision_policy` 决策策略（`RunConfig.decision_policy=True` 时，`select` 阶段走 `preflight` 严判 + `adjudicate` 裁决收口）；尚未接入原仓库的 funnel 漏斗收敛、`trade_study` 评分反馈、`assumption_review` 假设复核等机制；这些可在真实模型下按需补全。
 2. **编排阶段默认走已有计划**：`orchestration` 阶段优先载入 `plan`/`plan_path`，仅在无计划时调 `quality_decompose`（走 `orchestration/agent.py` 直接读密钥，不走 `ModelRunner` 的 mock）；模型分解端到端未在本轮跑通，只验证了离线计划校验。
 3. **未做整合界面**：暂未做对应原仓库 `app.py` 的顶层 Streamlit 整合界面，各阶段仍走各自入口（`spec_ui.py`、`dashboard.py`、`delivery/cli.py`）。
 4. **证据链为文件级**：`run-record.jsonl` 记录的是步骤级摘要，未纳入 `core/storage.py` 的 SQLite 运行底座；后续可考虑统一到 `Store` 的活动记录，避免两套持久化。
