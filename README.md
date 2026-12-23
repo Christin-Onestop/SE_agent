@@ -10,7 +10,7 @@ SE_agent 是一个本地多 Agent 工作台，把一条软件工程主链路拆�
 |---|---|---|---|---|
 | 一 | **需求生成** | 想法 → 多体讨论 → 建设方案 → 需求规格 `DesignSpecification` | `src/se_agent/requirements/` | 已迁入（黑板四角色论证 / 协商 / 收敛 / 追踪 + 讨论面板） |
 | 二 | **需求解析** | 规格 → 任务分解 → 编排器（独立原型） | `src/se_agent/orchestration/` | 已迁入（规格导入、质量循环、状态机、执行证据、交接包校验） |
-| 三 | **项目实现** | 确认方案 → 生成项目代码 → 验收 | `src/se_agent/orchestration/` 执行侧 + 规划中的 `delivery/` | 部分（执行 Agent 有证据、人工验收、交接包）；独立验收 / RTM / 干净目录复验待做 |
+| 三 | **项目实现** | 确认方案 → 生成项目代码 → 验收 | `src/se_agent/orchestration/` 执行侧 + `delivery/` | 交付验收层已实现（清单哈希、测试冻结、独立验收、RTM、干净目录复验与篡改拦截）；执行生成侧持续完善 |
 
 ```text
 想法 ──► 需求生成 ──► DesignSpecification ──► 需求解析 ──► 任务计划(冻结 test.md) ──► 项目实现(编码) ──► 项目实现(验收) ──► 交付包(可复验)
@@ -21,11 +21,13 @@ SE_agent 是一个本地多 Agent 工作台，把一条软件工程主链路拆�
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| 0 | 项目骨架、团队文档、质量门禁（CI + 42 项离线测试） | 已完成 |
+| 0 | 项目骨架、团队文档、质量门禁（CI + 离线测试） | 已完成 |
 | 主线一 | 需求生成引擎（多角色论证 / 协商 / 收敛 / 需求规格）+ 讨论面板 | 已迁入 `requirements/` |
 | 主线二 | 任务编排层（规格导入、任务计划与审批、依赖调度、执行证据、人工验收、交接包校验） | 已迁入并改造到 `orchestration/` |
+| 主线三 | 交付验收层：测试冻结与变更包、独立验收、RTM、清单哈希、干净目录复验与篡改拦截 | 已实现 `delivery/`（D 线，145 项离线测试） |
+| 主线三 | 交付证据报告（T4.1 降级：命令行 + 自包含 HTML/JSON 报告） | 已实现 `delivery report` |
 | 主线三 | 需求层阶段编排与统一运行台账 | 待开始 |
-| 主线三 | 独立验收、需求追踪矩阵（RTM）、整体交付清单与干净目录复验 | 待开始 |
+| 主线三 | 浏览器关键路径 smoke / 跨模型独立审校 | 有余力再做（P2） |
 
 ## 团队分工（4 人）
 
@@ -44,7 +46,7 @@ SE_agent 是一个本地多 Agent 工作台，把一条软件工程主链路拆�
 
 ```bash
 uv sync --group dev
-uv run pytest -q          # 当前 42 项离线测试
+uv run pytest -q          # 当前 145 项离线测试
 uv run ruff check .
 ```
 
@@ -66,6 +68,26 @@ uv run python -m se_agent.orchestration verify-handoff <交接包目录>
 
 需要模型才能运行的步骤（`decompose`、`quality-decompose`、`agent-run`）以及规格审批页、执行看板的使用方式，见 [docs/11-orchestration.md](docs/11-orchestration.md) 第 6 节。
 
+交付验收闭环（D 线，离线、不调用模型）：
+
+```bash
+# 最小示例：参考交付清单 → 冻结测试 → 独立验收 → RTM → 导出 → 干净目录复验 → 篡改拦截
+uv run python examples/demo_delivery.py --out data/delivery-demo
+
+# 基准样例实战：用全组基准规格与 C 线参考实现独立出题验收，并产出 report.html
+uv run python examples/demo_campus_acceptance.py --out data/campus-acceptance
+
+# 或分步使用：build-matrix / freeze / accept / rtm / export / verify / reapprove / report
+uv run python -m se_agent.delivery --help
+uv run python -m se_agent.delivery report --package data/campus-acceptance/change_package \
+  --acceptance data/campus-acceptance/acceptance/acceptance.json \
+  --rtm data/campus-acceptance/rtm.json \
+  --verification data/campus-acceptance/verify/verification.json \
+  --out data/campus-acceptance/report.html
+```
+
+说明见 [docs/14-delivery.md](docs/14-delivery.md)。
+
 真实模型调用需要在项目根目录复制 `.env.example` 为 `.env` 并填写自己的密钥；离线测试与 mock 不需要密钥。**不要把 `.env` 或任何真实密钥提交到仓库。**
 
 ## 目录结构
@@ -78,7 +100,8 @@ SE_agent/
 ├── src/se_agent/
 │   ├── core/                    共享内核：数据结构、模型接入、存储、展示与主题
 │   ├── requirements/            主线一：需求生成（论证、协商、收敛、追踪、讨论面板）
-│   └── orchestration/           主线二/三：任务编排（计划校验/审核、状态机、执行证据、交接契约）
+│   ├── orchestration/           主线二/三：任务编排（计划校验/审核、状态机、执行证据、交接契约）
+│   └── delivery/                主线三·验收：清单哈希、测试冻结、独立验收、RTM、干净目录复验
 ├── tests/                       单元测试、夹具（fixtures/）与共享辅助
 ├── docs/                        项目与团队文档（先读 docs/README.md）
 ├── contracts/                   版本化 JSON Schema（规格契约、交接包 manifest）
@@ -93,6 +116,7 @@ SE_agent/
 - 新成员：`docs/README.md` → `docs/01-charter.md` → `docs/03-architecture.md`
 - 开发前：`docs/04-contracts.md`、`docs/05-collaboration.md`、`docs/08-coding-standards.md`
 - 编排层：`docs/11-orchestration.md`、`docs/12-handoff-contract.md`
+- 交付与验收：`docs/14-delivery.md`（测试冻结、变更包、独立验收、RTM、干净目录复验）
 - 计划与验收：`docs/06-plan-wbs.md`、`docs/07-testing.md`
 - 迁移记录：`docs/10-migration.md`
 

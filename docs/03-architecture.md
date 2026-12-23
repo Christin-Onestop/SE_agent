@@ -25,6 +25,8 @@ flowchart TD
     ORCH --> CORE
     ORCH --> LLM["OpenAI 兼容接口 / 离线 mock"]
     ORCH --> DB[("SQLite: 状态库 / 审批记录")]
+    ORCH -. "规格 / 计划 / 交接包 JSON" .-> DELIVERY["delivery/*\n清单 · 冻结测试 · 独立验收 · RTM\n干净目录复验 · 篡改拦截"]
+    DCLI["delivery/cli.py\n命令行"] --> DELIVERY
     CORE --> LLM
     CORE --> DB2[("SQLite: runs / calls / cache")]
 ```
@@ -88,25 +90,36 @@ flowchart TD
 
 编排层内部依赖：`quality → agent`；`agent_executor → agent`；`contracts → engine`；`handoff → contracts`；`cli` 组合以上模块；`spec_ui` 只依赖 `agent/contracts/plan/quality`；`dashboard` 只依赖 `engine/plan/agent_executor`。详细流程与不变量见 [11-orchestration.md](11-orchestration.md)。
 
-### 3.4 交付层 `src/se_agent/delivery/`（M2–M3，逐步落地）
+### 3.4 交付层 `src/se_agent/delivery/`（M2–M3，已实现）
 
 | 模块 | 职责 | 关键对象/函数 | 状态 |
 |---|---|---|---|
-| `manifest.py` | 交付物清单：逐文件 SHA-256 + 根哈希，写出/校验 `manifest.json` | `build_manifest`、`verify_manifest`、`root_hash`、`compute_files`、`ManifestError` | 已实现（T2.3） |
-| `coder.py` | 工具循环编码：读代码 → 补丁 → 跑测试 → 校验；模型函数可注入 | `tool_loop`、`apply_patch`、`run_test`、`CoderError` | 已实现（T5.1） |
-| `package.py` | 导出包与干净目录复验骨架：用清单固化交付物、目录/ZIP 打包、解压复验 | `package_directory`、`package_zip`、`extract_and_verify`、`PackageError` | 已实现（T3.1，C 线骨架） |
+| `manifest.py` | 交付物清单：逐文件 SHA-256 + 根哈希，写出/校验 `manifest.json` | `build_manifest`、`verify_manifest`、`root_hash`、`compute_files`、`ManifestError` | 已实现（T2.3，C） |
+| `coder.py` | 工具循环编码：读代码 → 补丁 → 跑测试 → 校验；模型函数可注入 | `tool_loop`、`apply_patch`、`run_test`、`CoderError` | 已实现（T5.1，C） |
+| `package.py` | 导出包骨架：用清单固化交付物、目录/ZIP 打包、解压复验 | `package_directory`、`package_zip`、`extract_and_verify`、`PackageError` | 已实现（T3.1，C 线骨架） |
+| `common.py` / `spec.py` | 规范化 JSON 哈希/路径工具；规格规范化（原生或契约 0.1）与 `spec.md` 渲染 | `content_hash`、`safe_relative`、`normalize_spec`、`read_spec`、`SpecError` | 已实现（D） |
+| `test_matrix.py` | 冻结测试矩阵：用例校验、`matrix_hash`、`test.md`、按规格生成用例草稿 | `build_test_matrix`、`load_test_matrix`、`generate_cases`、`render_test_markdown` | 已实现（T2.4/T2.6，D） |
+| `change_package.py` | 冻结变更包（规格 + 矩阵 + 独立验收测试）与重新审批 | `create_package`、`load_package`、`reapprove_package`、`ChangePackageError` | 已实现（FR-27，D） |
+| `acceptance.py` | 隔离副本执行 command/http/manual 用例并记录证据 | `run_acceptance`、`judge_command_output`、`AcceptanceError` | 已实现（T2.4，D） |
+| `rtm.py` | 需求 → 模块 → 任务 → 测试 → 证据矩阵与 P0 缺口 | `build_rtm`、`render_rtm_markdown`、`RTMError` | 已实现（T2.5，D） |
+| `verify.py` | 确定性 zip、干净目录复验、篡改差异与验收记录比对 | `export_package`、`verify_package`、`VerificationError` | 已实现（T3.2/T3.3，D） |
+| `report.py` | 交付证据报告：汇总冻结包/验收/RTM/复验为自包含 HTML（T4.1 降级） | `collect_report`、`render_evidence_html`、`write_report_html` | 已实现（D） |
+| `cli.py` / `__main__.py` | 命令行入口 `python -m se_agent.delivery` | `main` | 已实现（D） |
 
-依赖方向：`delivery → core`（或直接标准库），不依赖 `orchestration`；`delivery` 作为
-`orchestration` 交接包的下游消费者，只读契约 JSON / 文件，不改编排层内部状态。
+依赖方向：`delivery` 只依赖标准库与同层模块，**不导入** `orchestration`、`requirements`、
+`core`；作为上游契约的下游消费者，只读契约 JSON 与文件系统，不改编排层内部状态。
+`package.py`（C 线导出包骨架）与 `verify.py`（D 线完整复验）都用 `manifest.json` 作为
+比对基准：前者打包与解压复验，后者额外校验冻结文件、重跑验收并与原记录比对。
+不变量与验收规则见 [14-delivery.md](14-delivery.md)。
 
-后续规划（暂未创建，避免空壳）：
+当前包结构：
 
 ```text
 src/se_agent/
 ├── core/            共享内核（已有）
 ├── requirements/    需求生成（已有）
 ├── orchestration/   任务编排（已有：计划校验、状态机、执行证据、交接契约）
-├── delivery/        交付清单（manifest 已实现）；独立验收、RTM、干净目录复验（规划中）
+├── delivery/        交付清单、代码生成、导出包、测试冻结、独立验收、RTM、干净目录复验（已实现）
 └── ui/              M2：统一工作台入口（当前保留 requirements/discussion_ui 与 orchestration/spec_ui、dashboard）
 ```
 
@@ -131,13 +144,14 @@ src/se_agent/
 6. `accept`：人工填写说明并核对证据文件集合与 SHA-256；通过后 `done` 并解锁下游，退回/重试走 `failed`。
 7. `export-handoff`：导出 `manifest.json`、`spec.json`、`plan.json`、`execution.json`、`artifacts/`；`verify-handoff` 离线复核哈希与验收记录。
 
-证据链的诚实边界：执行 Agent 只做语法检查并标注 `behavior_verified=false`；真实运行验证、独立测试与干净目录复验仍属于后续 delivery 层。
+证据链的诚实边界：执行 Agent 只做语法检查并标注 `behavior_verified=false`；真实运行验证由交付层承担——冻结测试矩阵、独立验收（命令 / HTTP / 人工项）、RTM 与干净目录复验见 [14-delivery.md](14-delivery.md)。
 
 ## 5. 依赖规则（评审必查）
 
 - `core` 不得导入 `requirements`、`orchestration`；`requirements` 可导入 `core`；`orchestration` 可导入 `core`。
 - `requirements` 与 `orchestration` 之间不直接 import；交接通过 `DesignSpecification`（或契约 0.1 JSON 文件/数据）完成。
 - `orchestration` 内部保持单向：`contracts → engine`、`handoff → contracts`、`agent_executor/quality → agent`；禁止反向导入。
+- `delivery` 只读契约 JSON/文件，仅依赖标准库与同层模块；禁止导入 `orchestration`/`requirements`/`core`，也不得修改上游状态库。
 - 模型输出校验失败必须抛出 `ValueError` 或返回失败状态，禁止静默修正后继续。
 - 新增跨层依赖需要在 PR 中说明并更新本文件；循环依赖直接阻塞合并。
 - 测试可导入任意层，但不得访问网络或真实模型。
@@ -146,5 +160,5 @@ src/se_agent/
 
 - `Requirement` 输出 `DesignSpecification`：下一层只需消费该结构，不直接读 `Blackboard` 内部字段；`orchestration.contracts.parse_design_spec` 已可直接接收该 JSON。
 - 运行台账：需求层 `core/storage.py::Store` 保存运行、黑板版本与调用日志；编排层目前使用独立的每计划 SQLite 状态库，M1/M3 统一台账字段（见 `docs/04-contracts.md` §5、§7）。
-- 验收与复验：M2 的 `delivery/verify.py` 将对最终目录运行与构建时相同的测试/HTTP 检查，并比对清单哈希；`orchestration.handoff.inspect_handoff` 已提供交接包层面的哈希与验收校验。
+- 验收与复验：`delivery/verify.py` 在干净临时目录解压交付包、核对清单与冻结文件、按冻结矩阵重跑验收并与原验收记录比对；`delivery/acceptance.py` 负责独立验收，`delivery/rtm.py` 负责需求追踪矩阵（均已实现，见 [14-delivery.md](14-delivery.md)）。`orchestration.handoff.inspect_handoff` 仍提供交接包层面的哈希与验收校验。
 - 计划模型统一：`core/planning.py` 的旧 `DevelopmentPlan` 与编排层计划 dict 尚未合并；新代码以编排层为准，合并前不要同时扩展两套。

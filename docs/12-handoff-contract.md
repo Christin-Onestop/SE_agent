@@ -87,10 +87,12 @@ handoff/
 | 交接包导出 | `export-handoff` | 已实现（离线测试覆盖） |
 | 交接包离线校验 | `verify-handoff` / `inspect_handoff` | 已实现（含篡改反例） |
 | 作业1 最终输出字段 | 需求层 `DesignSpecification` | 已由 `parse_design_spec` 原生兼容；契约 0.1 适配器仅在编排层使用 |
-| 下游真正读取交接包 | 后续 delivery 层 | 规划中 |
+| 下游真正读取交接包 | `delivery` 层 | 已实现（`delivery/spec.py` 读取原生规格或契约 0.1 规格；独立验收/RTM/复验消费规格、计划、清单与文件，不导入编排层） |
+| 独立验收结果文件 | `delivery accept` → `acceptance.json` | 已实现，作为独立文件保存（不塞进 0.1 交接包，保持 0.1 兼容）；RTM 与复验比对使用它，见 [14-delivery.md](14-delivery.md) |
 
 ## 6. 待确认问题
 
 1. 下游验收层是否需要 `execution.json` 之外的独立测试结果文件（例如 `acceptance/results.json`）？
+   **已确认（2026-12-17）**：需要，已由交付层 `acceptance.json` 承担，并配套冻结变更包 `change_package.json` 与 `verification.json`；不改变 0.1 交接包结构。
 2. `plan.json` 的 `owner`/`module_ids`/`verification` 是否要升级为必填（当前缺省由 `type` 推断）？
 3. 0.1 契约中的 `produced_by` / `target` 常量是否在下一版本改名为 `se_agent` / `acceptance`？
