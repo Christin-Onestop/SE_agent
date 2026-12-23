@@ -31,7 +31,7 @@ from se_agent.flow.flow_store import FlowError, FlowStore
 
 _ROOT = Path(__file__).resolve().parents[3]  # 仓库根
 DATA_DIR = os.environ.get("SE_AGENT_DATA_DIR", str(_ROOT / "data"))
-MODE = os.environ.get("SE_AGENT_MODE", "mock")
+MODE = os.environ.get("SE_AGENT_MODE", "deepseek")
 
 app = FastAPI(title="Crucible · 从想法到交付", version="0.1.0")
 

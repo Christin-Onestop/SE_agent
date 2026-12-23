@@ -37,13 +37,13 @@ src/se_agent/flow/
 ## 运行
 
 ```bash
-# 后端（默认 mock 模式，离线可跑通）
+# 后端（默认调用真实模型 DeepSeek）
 uv run se-agent-flow            # 等价 python -m se_agent.flow
 # 浏览器打开 http://127.0.0.1:8511 ，Swagger 文档在 /docs
 ```
 
-真实模型：项目根复制 `.env.example` 为 `.env` 填密钥，设 `SE_AGENT_MODE=auto`
-（任务编排将由 LLM 分解而非离线示例计划）。
+默认调用真实模型：项目根复制 `.env.example` 为 `.env` 填密钥即可（任务编排将由 LLM 分解）。
+离线演示可设 `SE_AGENT_MODE=mock`，无需密钥（任务编排给示例计划骨架、交付缺目录时如实标注未验收）。
 
 ## 阶段状态机
 

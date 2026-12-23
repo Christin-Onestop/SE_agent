@@ -48,7 +48,7 @@ class FlowEngine:
         store: FlowStore,
         *,
         data_dir: str = "data",
-        mode: str = "mock",
+        mode: str = "deepseek",
     ):
         self.store = store
         self.data_dir = data_dir

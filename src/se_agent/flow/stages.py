@@ -10,9 +10,10 @@
 会被写进流程存储，供人工检查（批准 / 编辑 / 驳回）。编辑后产物会被重新校验，
 校验通过才允许进入下一阶段。
 
-离线能力：
-- 需求论证：``mode="mock"`` 下可离线跑通，产出固定场景的规格。
-- 任务编排：真实分解需 LLM；离线时若未提供现成计划，则给出可编辑的
+模型调用：
+- 默认 ``mode="deepseek"`` 调用真实模型（需求论证与任务分解）；``mode="mock"``
+  仅用于离线演示，产出固定场景的规格与示例计划骨架。
+- 任务编排：真实分解需 LLM；mock 下若未提供现成计划，则给出可编辑的
   最小示例计划骨架（仍须通过 ``validate_plan``）。
 - 交付验收：离线闭环不依赖模型，但需要交付目录与用例；缺料时如实停在
   待人工补充，而非伪造通过。
@@ -37,13 +38,13 @@ ARTIFACT_DELIVERY = "delivery"
 # 需求论证（线一）
 # ---------------------------------------------------------------------------
 
-def run_requirements(idea: str, *, data_dir: str, mode: str = "mock") -> dict[str, Any]:
+def run_requirements(idea: str, *, data_dir: str, mode: str = "deepseek") -> dict[str, Any]:
     """idea → DesignSpecification（契约 JSON）。"""
     from se_agent.core.schemas import RunConfig
     from se_agent.orchestration.contracts import parse_design_spec
     from se_agent.pipeline.requirements_engine import RequirementsEngine
 
-    config = RunConfig(mode="mock" if mode == "mock" else "auto")
+    config = RunConfig(mode="mock" if mode == "mock" else "deepseek")
     engine = RequirementsEngine(data_dir, config=config)
     outcome = engine.run(idea)
 
@@ -83,10 +84,10 @@ def validate_requirements_artifact(artifact: dict[str, Any]) -> None:
 def run_orchestration(
     spec: dict[str, Any],
     *,
-    mode: str = "mock",
+    mode: str = "deepseek",
     plan: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """spec → task plan。有现成计划则校验，否则（离线）给出示例骨架或 LLM 分解。"""
+    """spec → task plan。有现成计划则校验，否则用 LLM 分解（mock 下给示例骨架）。"""
     from se_agent.orchestration.contracts import validate_design_spec
     from se_agent.orchestration.plan import validate_plan
 
