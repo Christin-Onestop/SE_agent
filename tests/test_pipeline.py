@@ -1,0 +1,176 @@
+"""整合编排层测试：端到端流水线、证据链回放、门禁与断点续跑。"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from delivery_helpers import SPEC, make_package, write_target
+
+from se_agent.pipeline import Pipeline, PipelineError
+from se_agent.pipeline.gates import Stage, StageGate
+from se_agent.pipeline.stages import default_stages
+
+
+def _write_spec(path: Path, spec: dict | None = None) -> Path:
+    path.write_text(json.dumps(spec or SPEC, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def _write_plan(path: Path) -> Path:
+    plan = {
+        "plan_id": "PLAN-FIXTURE",
+        "spec_id": "DS-FIXTURE",
+        "specification": json.dumps(SPEC, ensure_ascii=False),
+        "requirement_ids": ["R-001", "R-002", "R-003"],
+        "tasks": [
+            {
+                "id": "T-001",
+                "name": "待办服务",
+                "type": "code",
+                "owner": "C",
+                "requirements": ["R-001", "R-002", "R-003"],
+                "depends_on": [],
+                "outputs": ["app.py", "server.py"],
+                "acceptance": ["GET /api/todos 返回非空数组"],
+            }
+        ],
+    }
+    path.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+# ---------------------------------------------------------------------------
+# 阶段与门禁
+# ---------------------------------------------------------------------------
+
+def test_default_stages_are_three_and_acyclic():
+    stages = default_stages()
+    assert [s.name for s in stages] == ["requirements", "orchestration", "delivery"]
+    gate = StageGate(stages)
+    gate.validate()  # 不抛异常即无环、无未知依赖
+    assert [s.name for s in gate.execution_order()] == ["requirements", "orchestration", "delivery"]
+
+
+def test_stage_gate_rejects_unknown_dependency():
+    gate = StageGate([Stage("a", run=lambda c: {}, gate=lambda c, r: None,
+                            deps=["missing"])])
+    with pytest.raises(PipelineError):
+        gate.validate()
+
+
+def test_stage_gate_rejects_cycle():
+    a = Stage("a", run=lambda c: {}, gate=lambda c, r: None, deps=["b"])
+    b = Stage("b", run=lambda c: {}, gate=lambda c, r: None, deps=["a"])
+    with pytest.raises(PipelineError):
+        StageGate([a, b]).validate()
+
+
+# ---------------------------------------------------------------------------
+# 端到端流水线
+# ---------------------------------------------------------------------------
+
+def test_full_pipeline_runs_three_stages(tmp_path):
+    spec_path = _write_spec(tmp_path / "spec.json")
+    plan_path = _write_plan(tmp_path / "plan.json")
+    target = write_target(tmp_path / "target")
+    p = Pipeline("t-full", stages=default_stages(), data_dir=tmp_path / "data")
+    state = p.run(spec_path=str(spec_path), plan_path=str(plan_path), target_dir=str(target))
+    assert state.finished is True
+    assert state.stages_completed == ["requirements", "orchestration", "delivery"]
+    assert state.failed_stage is None
+
+
+def test_pipeline_stops_at_missing_spec(tmp_path):
+    p = Pipeline("t-nospec", stages=default_stages(), data_dir=tmp_path / "data")
+    state = p.run(idea="一个没有规格的想法")
+    assert state.finished is False
+    assert state.failed_stage == "requirements"
+    assert "设计规格" in (state.failure_reason or "")
+
+
+def test_pipeline_stops_at_invalid_plan(tmp_path):
+    spec_path = _write_spec(tmp_path / "spec.json")
+    bad_plan = tmp_path / "bad-plan.json"
+    bad_plan.write_text(json.dumps({"plan_id": "X", "tasks": []}), encoding="utf-8")
+    p = Pipeline("t-badplan", stages=default_stages(), data_dir=tmp_path / "data")
+    state = p.run(spec_path=str(spec_path), plan_path=str(bad_plan))
+    assert state.finished is False
+    assert state.failed_stage == "orchestration"
+
+
+# ---------------------------------------------------------------------------
+# 断点续跑与证据链
+# ---------------------------------------------------------------------------
+
+def test_resume_skips_completed_stages(tmp_path):
+    spec_path = _write_spec(tmp_path / "spec.json")
+    plan_path = _write_plan(tmp_path / "plan.json")
+    target = write_target(tmp_path / "target")
+    data_dir = tmp_path / "data"
+    p = Pipeline("t-resume", stages=default_stages(), data_dir=data_dir)
+    first = p.run(spec_path=str(spec_path), plan_path=str(plan_path), target_dir=str(target))
+    assert first.finished is True
+
+    steps_before = len(p.record.steps())
+    # 续跑：已完成的阶段被跳过，不应新增步骤
+    p2 = Pipeline("t-resume", stages=default_stages(), data_dir=data_dir)
+    second = p2.resume()
+    assert second.finished is True
+    assert len(p2.record.steps()) == steps_before
+
+
+def test_record_is_append_only_and_verifiable(tmp_path):
+    spec_path = _write_spec(tmp_path / "spec.json")
+    plan_path = _write_plan(tmp_path / "plan.json")
+    target = write_target(tmp_path / "target")
+    p = Pipeline("t-record", stages=default_stages(), data_dir=tmp_path / "data")
+    p.run(spec_path=str(spec_path), plan_path=str(plan_path), target_dir=str(target))
+
+    report = p.record.verify()
+    assert report["ok"] is True
+    assert report["steps"] == 9  # 每阶段 3 步：start / run / gate
+
+    summary = p.record.summary()
+    assert summary["run_id"] == "t-record"
+    assert summary["stages"]["delivery"]["ok"] == 2
+
+
+def test_record_detects_tampering(tmp_path):
+    spec_path = _write_spec(tmp_path / "spec.json")
+    plan_path = _write_plan(tmp_path / "plan.json")
+    target = write_target(tmp_path / "target")
+    p = Pipeline("t-tamper", stages=default_stages(), data_dir=tmp_path / "data")
+    p.run(spec_path=str(spec_path), plan_path=str(plan_path), target_dir=str(target))
+
+    rec_path = p.record.path
+    lines = rec_path.read_text(encoding="utf-8").splitlines()
+    lines[1] = "corrupted {{{"
+    rec_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    report = p.record.verify()
+    assert report["ok"] is False
+    assert any("无法解析" in prob for prob in report["problems"])
+
+
+# ---------------------------------------------------------------------------
+# delivery 阶段：交付验收（C/D 线互操作）
+# ---------------------------------------------------------------------------
+
+def test_delivery_stage_with_acceptance_package(tmp_path):
+    spec_path = _write_spec(tmp_path / "spec.json")
+    plan_path = _write_plan(tmp_path / "plan.json")
+    target = write_target(tmp_path / "target")
+    _, package = make_package(tmp_path)
+    p = Pipeline("t-accept", stages=default_stages(), data_dir=tmp_path / "data")
+    state = p.run(
+        spec_path=str(spec_path),
+        plan_path=str(plan_path),
+        target_dir=str(target),
+        package_dir=str(package),
+    )
+    assert state.finished is True
+    result = state.results["delivery"]
+    assert result["acceptance"] is not None
+    assert result["summary"]["acceptance"] == "passed"
