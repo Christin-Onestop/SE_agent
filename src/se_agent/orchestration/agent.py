@@ -2,12 +2,10 @@
 import json
 import os
 from contextvars import ContextVar
-from pathlib import Path
 
-from dotenv import load_dotenv
 from openai import APIConnectionError, APIStatusError, OpenAI
 
-from se_agent.core.models import configured_model
+from se_agent.core.models import configured_model, load_project_env
 
 from .plan import PlanError, validate_plan
 
@@ -29,8 +27,7 @@ def request_json(prompt: str, *, capture: bool = False):
     it as an audit artifact.  Failures carry the raw response when one exists;
     this makes format errors debuggable instead of collapsing to ``ValueError``.
     """
-    load_dotenv(Path.cwd() / ".env", encoding="utf-8-sig")
-    load_dotenv(Path(__file__).resolve().parents[3] / ".env", encoding="utf-8-sig")
+    load_project_env()
     try:
         config = configured_model()
     except ValueError as exc:

@@ -4,9 +4,11 @@ import json
 import os
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import TypeVar
 from urllib.parse import urlsplit
 
+from dotenv import load_dotenv
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 from pydantic import BaseModel, ValidationError
 
@@ -17,6 +19,18 @@ from se_agent.core.schemas import ROLE_NAMES, RunConfig, canonical, digest
 from se_agent.core.storage import Store
 
 T = TypeVar("T", bound=BaseModel)
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+def load_project_env() -> None:
+    """加载项目 `.env`（当前工作目录优先，其次仓库根；不覆盖已有环境变量）。"""
+    load_dotenv(Path.cwd() / ".env", encoding="utf-8-sig")
+    load_dotenv(PROJECT_ROOT / ".env", encoding="utf-8-sig")
+
+
+load_project_env()
 
 
 class ModelError(RuntimeError):
