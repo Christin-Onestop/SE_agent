@@ -8,6 +8,7 @@
 - ``POST /api/flows/{id}/approve``   批准当前阶段产物
 - ``POST /api/flows/{id}/edit``      编辑产物后批准
 - ``POST /api/flows/{id}/reject``    驳回当前阶段
+- ``POST /api/flows/{id}/target``    设置/清空交付目录
 - ``GET  /``                    托管前端单页
 
 运行：:
@@ -25,6 +26,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from uvicorn import run as uvicorn_run
 
 from se_agent.flow.flow_engine import FlowEngine
 from se_agent.flow.flow_store import FlowError, FlowStore
@@ -45,6 +47,11 @@ _engine = FlowEngine(_store, data_dir=DATA_DIR, mode=MODE)
 class CreateFlowBody(BaseModel):
     idea: str = Field(..., min_length=1, max_length=10_000)
     name: str = ""
+    target_dir: str = ""
+
+
+class TargetBody(BaseModel):
+    target_dir: str = ""
 
 
 class ApproveBody(BaseModel):
@@ -81,8 +88,13 @@ def _wrap(fn, *args, **kwargs):
 
 @app.post("/api/flows")
 def create_flow(body: CreateFlowBody):
-    flow = _store.create_flow(body.idea, name=body.name)
+    flow = _store.create_flow(body.idea, name=body.name, target_dir=body.target_dir)
     return flow
+
+
+@app.post("/api/flows/{flow_id}/target")
+def set_target(flow_id: str, body: TargetBody):
+    return _wrap(_store.set_target_dir, flow_id, body.target_dir)
 
 
 @app.get("/api/flows")
@@ -132,9 +144,7 @@ if _FRONTEND.is_dir():
 
 
 def main() -> None:
-    import uvicorn
-
-    uvicorn.run("se_agent.flow.server:app", host="127.0.0.1", port=8511, reload=False)
+    uvicorn_run("se_agent.flow.server:app", host="127.0.0.1", port=8511, reload=False)
 
 
 if __name__ == "__main__":
