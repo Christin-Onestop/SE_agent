@@ -90,6 +90,30 @@ class Pipeline:
                 completed.add(stage)
         return completed
 
+    def recorded_inputs(self) -> dict[str, Any]:
+        """扫描证据链里所有 ``start`` 记录，按出现顺序合并输入快照。
+
+        用于 ``resume`` 自动恢复上一次运行用的输入（idea/spec_path/plan_path/
+        target_dir/package_dir 等），后出现的同名键覆盖先出现的。
+        """
+        merged: dict[str, Any] = {}
+        for step in self.record.steps():
+            if step.action == "start" and step.input:
+                merged.update(step.input)
+        return merged
+
+    def completed_results(self) -> dict[str, dict[str, Any]]:
+        """对每个已完成阶段，取它最后一条 ``run ok`` 记录的 output 作为结果。
+
+        输出即完整 result（含 summary/spec/plan/manifest/acceptance 等），
+        供 resume 恢复上下文，避免重复执行已完成阶段却拿不到上游产物。
+        """
+        results: dict[str, dict[str, Any]] = {}
+        for step in self.record.steps():
+            if step.action == "run" and step.status == "ok" and step.output:
+                results[step.stage] = step.output
+        return results
+
     # -- 执行 -------------------------------------------------------------
 
     def run(self, **inputs: Any) -> PipelineState:
@@ -99,10 +123,19 @@ class Pipeline:
         context["completed"] = completed
         return self._advance(context, completed)
 
-    def resume(self) -> PipelineState:
-        """从断点续跑：只执行尚未成功的阶段。"""
+    def resume(self, **inputs: Any) -> PipelineState:
+        """从断点续跑：自动恢复上次输入，允许调用方覆盖或补新输入。
+
+        恢复顺序：``recorded_inputs()`` 作为基底，``inputs`` 覆盖其上——
+        例如上次缺 ``plan_path`` 失败，这次 ``resume(plan_path=...)`` 补上续跑。
+        已完成阶段的产物从证据链重建（``completed_results()``），不重复执行。
+        """
+        merged = {**self.recorded_inputs(), **inputs}
         completed = self.completed_stages()
-        return self._advance(self._context(), completed)
+        context = self._context(**merged)
+        context["completed"] = completed
+        context["results"].update(self.completed_results())
+        return self._advance(context, completed)
 
     def _advance(self, context: dict[str, Any], completed: set[str]) -> PipelineState:
         results: dict[str, dict[str, Any]] = context["results"]
@@ -143,7 +176,7 @@ class Pipeline:
             stage.name,
             "run",
             "ok",
-            output=result.get("summary", result),
+            output=self._serializable_result(result),
             checks=result.get("checks"),
         )
 
@@ -180,3 +213,26 @@ class Pipeline:
             except Exception:  # noqa: BLE001
                 safe[key] = f"<{type(value).__name__}>"
         return safe
+
+    @staticmethod
+    def _serializable_result(result: dict[str, Any]) -> dict[str, Any]:
+        """把阶段返回的完整 result 转成可 JSON 序列化结构（供证据链持久化）。
+
+        去掉不可序列化对象（换成类型名占位），保证后续 resume 能从 JSONL 恢复。
+        """
+        import json
+
+        def _norm(value: Any) -> Any:
+            if isinstance(value, (str, int, float, bool, type(None))):
+                return value
+            if isinstance(value, dict):
+                return {k: _norm(v) for k, v in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [_norm(v) for v in value]
+            try:
+                json.dumps(value)
+                return value
+            except (TypeError, ValueError):
+                return f"<{type(value).__name__}>"
+
+        return _norm(result)
