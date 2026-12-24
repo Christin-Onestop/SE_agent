@@ -24,9 +24,6 @@ from se_agent.flow.flow_store import (
     FLOW_DONE,
     STAGE_APPROVED,
     STAGE_AWAITING,
-    STAGE_FAILED,
-    STAGE_PENDING,
-    STAGE_RUNNING,
     STAGES,
     FlowError,
     FlowStore,
@@ -53,6 +50,8 @@ class FlowEngine:
         self.store = store
         self.data_dir = data_dir
         self.mode = mode
+        # 启动时恢复：上次崩溃遗留在 running 的阶段置为 failed，避免永久卡死。
+        self.store.recover_running()
 
     # -- 查询 -------------------------------------------------------------
 
@@ -72,27 +71,23 @@ class FlowEngine:
         """执行当前阶段，产出 artifact 并停在人工检查门禁。
 
         前置：当前阶段必须处于 pending 或 failed（未批准）状态。
+        用 ``claim_stage`` 做原子迁移，并发时只允许一个执行者成功。
         """
         flow = self.store.get_flow(flow_id)
         if flow["status"] == FLOW_DONE:
             raise FlowError("流程已完成，无需推进")
         stage = flow["current_stage"]
-        current = self.store.get_stage(flow_id, stage)
-        if current and current["status"] in {STAGE_AWAITING, STAGE_APPROVED}:
-            raise FlowError(f"阶段 {stage} 已产出/已批准，请先完成检查")
 
-        self.store.set_stage_status(flow_id, stage, STAGE_RUNNING, bump_run=True)
+        if not self.store.claim_stage(flow_id, stage):
+            raise FlowError(f"阶段 {stage} 正在执行或等待检查，无法重复推进")
 
         try:
             result = self._run_stage(stage, flow, flow_id)
         except Exception as exc:  # noqa: BLE001 —— 任何失败都留痕
-            self.store.set_stage_status(flow_id, stage, STAGE_FAILED, error=str(exc))
+            self.store.fail_stage(flow_id, stage, str(exc))
             raise FlowError(f"阶段 {stage} 执行失败：{exc}") from exc
 
-        self.store.set_stage_status(
-            flow_id, stage, STAGE_AWAITING,
-            artifact=result["artifact"], artifact_kind=result.get("kind"),
-        )
+        self.store.finish_stage(flow_id, stage, result["artifact"], result.get("kind", ""))
         return self.status(flow_id)
 
     def _run_stage(self, stage: str, flow: dict[str, Any], flow_id: str) -> dict[str, Any]:
@@ -107,9 +102,24 @@ class FlowEngine:
             spec = self._required_artifact(flow_id, "requirements")
             plan = self._required_artifact(flow_id, "orchestration")
             target = flow.get("target_dir") or None
+            if target:
+                self._validate_target_dir(target)
             return stage_impl.run_delivery(spec, plan, target_dir=target)
 
         raise FlowError(f"未知阶段：{stage}")
+
+    @staticmethod
+    def _validate_target_dir(target_dir: str) -> None:
+        """前置校验交付目录：存在 → 是目录 → 含 manifest.json。"""
+        from pathlib import Path
+
+        target = Path(target_dir).resolve()
+        if not target.exists():
+            raise FlowError(f"交付目录不存在：{target}")
+        if not target.is_dir():
+            raise FlowError(f"交付目录不是目录：{target}")
+        if not (target / "manifest.json").exists():
+            raise FlowError(f"交付目录缺少 manifest.json：{target}")
 
     def _required_artifact(self, flow_id: str, stage: str) -> dict[str, Any]:
         data = self.store.get_stage(flow_id, stage)
@@ -129,14 +139,13 @@ class FlowEngine:
         artifact = current["artifact"]
         self._validate(stage, artifact)
 
-        # 记录检查
-        self.store.add_review(
-            flow_id, stage, "approve",
-            comment=comment, artifact_before=artifact, reviewer=reviewer,
+        nxt = self._next_stage(stage)
+        self.store.approve_stage(
+            flow_id, stage,
+            action="approve", reviewer=reviewer, comment=comment,
+            artifact_before=artifact, artifact_after=artifact, next_stage=nxt,
         )
-        self.store.set_stage_status(flow_id, stage, STAGE_APPROVED, artifact=artifact)
-
-        return self._advance_after_approval(flow_id, stage)
+        return self.status(flow_id)
 
     def edit(
         self,
@@ -155,13 +164,13 @@ class FlowEngine:
         before = current["artifact"]
         self._validate(stage, artifact)
 
-        self.store.add_review(
-            flow_id, stage, "edit",
-            comment=comment, artifact_before=before, artifact_after=artifact, reviewer=reviewer,
+        nxt = self._next_stage(stage)
+        self.store.approve_stage(
+            flow_id, stage,
+            action="edit", reviewer=reviewer, comment=comment,
+            artifact_before=before, artifact_after=artifact, next_stage=nxt,
         )
-        self.store.set_stage_status(flow_id, stage, STAGE_APPROVED, artifact=artifact)
-
-        return self._advance_after_approval(flow_id, stage)
+        return self.status(flow_id)
 
     def reject(self, flow_id: str, *, reviewer: str = "", comment: str = "") -> dict[str, Any]:
         """驳回当前产物：记录理由，阶段回到可重跑状态。"""
@@ -172,12 +181,10 @@ class FlowEngine:
 
         if not comment.strip():
             raise FlowError("驳回必须附理由")
-        self.store.add_review(
-            flow_id, stage, "reject",
-            comment=comment, artifact_before=current["artifact"], reviewer=reviewer,
+        self.store.reject_stage(
+            flow_id, stage,
+            reviewer=reviewer, comment=comment, artifact_before=current["artifact"],
         )
-        # 回到 pending，允许再次 advance 重跑。
-        self.store.set_stage_status(flow_id, stage, STAGE_PENDING)
         return self.status(flow_id)
 
     # -- 内部工具 ---------------------------------------------------------
@@ -192,12 +199,9 @@ class FlowEngine:
         _, validator = _STAGE_IMPL[stage]
         validator(artifact)
 
-    def _advance_after_approval(self, flow_id: str, stage: str) -> dict[str, Any]:
+    @staticmethod
+    def _next_stage(stage: str) -> str | None:
         idx = STAGES.index(stage)
         if idx + 1 < len(STAGES):
-            nxt = STAGES[idx + 1]
-            # set_stage_status 会把 current_stage 更新为 nxt。
-            self.store.set_stage_status(flow_id, nxt, STAGE_PENDING)
-        else:
-            self.store.set_flow_done(flow_id)
-        return self.status(flow_id)
+            return STAGES[idx + 1]
+        return None

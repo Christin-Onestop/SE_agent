@@ -51,10 +51,12 @@ class FlowStore:
         self._init_schema()
 
     @contextmanager
-    def _db(self):
+    def _db(self, *, immediate: bool = False):
         conn = sqlite3.connect(self.path)
         conn.row_factory = sqlite3.Row
         try:
+            if immediate:
+                conn.execute("BEGIN IMMEDIATE")
             yield conn
             conn.commit()
         finally:
@@ -97,10 +99,14 @@ class FlowStore:
                 );
                 """
             )
+            # 幂等迁移：为旧库补 ``target_dir`` 列（CREATE TABLE IF NOT EXISTS 对已有库不生效）。
+            cols = {row["name"] for row in db.execute("PRAGMA table_info(flows)")}
+            if "target_dir" not in cols:
+                db.execute("ALTER TABLE flows ADD COLUMN target_dir TEXT NOT NULL DEFAULT ''")
 
     # -- 流程 -------------------------------------------------------------
 
-    def create_flow(self, idea: str, *, name: str = "") -> dict[str, Any]:
+    def create_flow(self, idea: str, *, name: str = "", target_dir: str = "") -> dict[str, Any]:
         idea = idea.strip()
         if not idea:
             raise FlowError("想法不能为空")
@@ -108,10 +114,21 @@ class FlowStore:
         now = time.time()
         with self._db() as db:
             db.execute(
-                "INSERT INTO flows (flow_id, idea, name, status, current_stage, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (flow_id, idea, name or idea[:40], FLOW_ACTIVE, STAGES[0], now, now),
+                "INSERT INTO flows (flow_id, idea, name, status, current_stage, target_dir, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (flow_id, idea, name or idea[:40], FLOW_ACTIVE, STAGES[0], target_dir, now, now),
             )
+        return self.get_flow(flow_id)
+
+    def set_target_dir(self, flow_id: str, target_dir: str) -> dict[str, Any]:
+        """设置/清空流程的交付目录（空字符串表示清空，回到「诚实未验收」）。"""
+        with self._db() as db:
+            cur = db.execute(
+                "UPDATE flows SET target_dir = ?, updated_at = ? WHERE flow_id = ?",
+                (target_dir, time.time(), flow_id),
+            )
+            if cur.rowcount == 0:
+                raise FlowError(f"流程不存在：{flow_id}")
         return self.get_flow(flow_id)
 
     def get_flow(self, flow_id: str) -> dict[str, Any]:
@@ -277,3 +294,184 @@ class FlowStore:
                 "UPDATE flows SET status = ?, updated_at = ? WHERE flow_id = ?",
                 (FLOW_ABORTED, time.time(), flow_id),
             )
+
+    # -- 原子迁移（并发安全 + 崩溃恢复） ---------------------------------
+
+    def claim_stage(self, flow_id: str, stage: str) -> bool:
+        """单事务内把阶段从允许状态迁到 running，成功返回 True。
+
+        仅当 ``flows.current_stage == stage`` 且阶段状态为 pending/failed 时
+        才允许，避免两个并发 advance 同时执行同一阶段。
+        """
+        with self._db(immediate=True) as db:
+            row = db.execute(
+                "SELECT current_stage FROM flows WHERE flow_id = ?", (flow_id,)
+            ).fetchone()
+            if row is None:
+                raise FlowError(f"流程不存在：{flow_id}")
+            if row["current_stage"] != stage:
+                return False
+            cur = db.execute(
+                """
+                UPDATE stage_state
+                SET status = ?, run_count = run_count + 1, error = NULL, updated_at = ?
+                WHERE flow_id = ? AND stage = ? AND status IN (?, ?)
+                """,
+                (STAGE_RUNNING, time.time(), flow_id, stage, STAGE_PENDING, STAGE_FAILED),
+            )
+            if cur.rowcount == 0:
+                # 阶段可能尚不存在（首次），或状态不允许。
+                exists = db.execute(
+                    "SELECT 1 FROM stage_state WHERE flow_id = ? AND stage = ?",
+                    (flow_id, stage),
+                ).fetchone()
+                if exists:
+                    return False
+                db.execute(
+                    "INSERT INTO stage_state (flow_id, stage, status, run_count, updated_at)"
+                    " VALUES (?, ?, ?, 1, ?)",
+                    (flow_id, stage, STAGE_RUNNING, time.time()),
+                )
+            return True
+
+    def finish_stage(self, flow_id: str, stage: str, artifact: dict[str, Any], kind: str) -> None:
+        """仅允许从 running 迁到 awaiting_review（CAS，防止慢执行覆盖新结果）。"""
+        now = time.time()
+        with self._db(immediate=True) as db:
+            cur = db.execute(
+                """
+                UPDATE stage_state
+                SET status = ?, artifact_json = ?, artifact_kind = ?, error = NULL, updated_at = ?
+                WHERE flow_id = ? AND stage = ? AND status = ?
+                """,
+                (STAGE_AWAITING, json.dumps(artifact, ensure_ascii=False), kind, now,
+                 flow_id, stage, STAGE_RUNNING),
+            )
+            if cur.rowcount == 0:
+                raise FlowError(f"阶段 {stage} 不在执行中，无法完成")
+
+    def fail_stage(self, flow_id: str, stage: str, error: str) -> None:
+        """仅允许从 running 迁到 failed（CAS）。"""
+        now = time.time()
+        with self._db(immediate=True) as db:
+            cur = db.execute(
+                """
+                UPDATE stage_state
+                SET status = ?, error = ?, updated_at = ?
+                WHERE flow_id = ? AND stage = ? AND status = ?
+                """,
+                (STAGE_FAILED, error, now, flow_id, stage, STAGE_RUNNING),
+            )
+            if cur.rowcount == 0:
+                raise FlowError(f"阶段 {stage} 不在执行中，无法置为失败")
+
+    def approve_stage(
+        self,
+        flow_id: str,
+        stage: str,
+        *,
+        action: str,
+        reviewer: str,
+        comment: str,
+        artifact_before: dict[str, Any] | None,
+        artifact_after: dict[str, Any] | None,
+        next_stage: str | None,
+    ) -> None:
+        """同一事务内：校验 awaiting → 写 review → 阶段置 approved → 推进 current_stage。
+
+        ``next_stage`` 为 None 表示这是最后一段，流程置 done。
+        """
+        now = time.time()
+        with self._db(immediate=True) as db:
+            cur = db.execute(
+                """
+                UPDATE stage_state
+                SET status = ?, artifact_json = ?, updated_at = ?
+                WHERE flow_id = ? AND stage = ? AND status = ?
+                """,
+                (
+                    STAGE_APPROVED,
+                    json.dumps(artifact_after, ensure_ascii=False)
+                    if artifact_after is not None else None,
+                    now,
+                    flow_id, stage, STAGE_AWAITING,
+                ),
+            )
+            if cur.rowcount == 0:
+                raise FlowError(f"阶段 {stage} 不在待检查状态，无法批准")
+            db.execute(
+                """
+                INSERT INTO reviews (flow_id, stage, action, comment,
+                    artifact_before, artifact_after, reviewer, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    flow_id, stage, action, comment,
+                    json.dumps(artifact_before, ensure_ascii=False)
+                    if artifact_before is not None else None,
+                    json.dumps(artifact_after, ensure_ascii=False)
+                    if artifact_after is not None else None,
+                    reviewer, now,
+                ),
+            )
+            if next_stage is None:
+                db.execute(
+                    "UPDATE flows SET status = ?, updated_at = ? WHERE flow_id = ?",
+                    (FLOW_DONE, now, flow_id),
+                )
+            else:
+                db.execute(
+                    "UPDATE flows SET current_stage = ?, updated_at = ? WHERE flow_id = ?",
+                    (next_stage, now, flow_id),
+                )
+
+    def reject_stage(
+        self,
+        flow_id: str,
+        stage: str,
+        *,
+        reviewer: str,
+        comment: str,
+        artifact_before: dict[str, Any] | None,
+    ) -> None:
+        """同一事务内：校验 awaiting → 写 review → 阶段置 pending。"""
+        now = time.time()
+        with self._db(immediate=True) as db:
+            cur = db.execute(
+                "UPDATE stage_state SET status = ?, updated_at = ?"
+                " WHERE flow_id = ? AND stage = ? AND status = ?",
+                (STAGE_PENDING, now, flow_id, stage, STAGE_AWAITING),
+            )
+            if cur.rowcount == 0:
+                raise FlowError(f"阶段 {stage} 不在待检查状态，无法驳回")
+            db.execute(
+                """
+                INSERT INTO reviews (flow_id, stage, action, comment,
+                    artifact_before, artifact_after, reviewer, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    flow_id, stage, "reject", comment,
+                    json.dumps(artifact_before, ensure_ascii=False)
+                    if artifact_before is not None else None,
+                    None, reviewer, now,
+                ),
+            )
+
+    def recover_running(self, flow_id: str | None = None) -> int:
+        """把所有 running 阶段置为 failed（崩溃恢复），返回恢复条数。"""
+        now = time.time()
+        with self._db(immediate=True) as db:
+            if flow_id:
+                cur = db.execute(
+                    "UPDATE stage_state SET status = ?, error = ?, updated_at = ?"
+                    " WHERE flow_id = ? AND status = ?",
+                    (STAGE_FAILED, "上次执行被中断，请重跑", now, flow_id, STAGE_RUNNING),
+                )
+            else:
+                cur = db.execute(
+                    "UPDATE stage_state SET status = ?, error = ?, updated_at = ?"
+                    " WHERE status = ?",
+                    (STAGE_FAILED, "上次执行被中断，请重跑", now, STAGE_RUNNING),
+                )
+            return cur.rowcount
