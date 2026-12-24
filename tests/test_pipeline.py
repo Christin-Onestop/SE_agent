@@ -132,6 +132,63 @@ def test_resume_skips_completed_stages(tmp_path):
     assert len(p2.record.steps()) == steps_before
 
 
+def test_resume_after_mid_failure_restores_context(tmp_path, monkeypatch):
+    """上次因缺 plan 停在 orchestration，resume 补 plan 后续跑且不重跑 requirements。"""
+    # 隔离模型：不带 plan 时 orchestration 会尝试 LLM 分解，这里让它稳定失败。
+    import se_agent.orchestration.quality as quality
+
+    def _boom(spec_json):
+        raise RuntimeError("无计划且模型不可用（测试桩）")
+
+    monkeypatch.setattr(quality, "quality_decompose", _boom)
+
+    spec_path = _write_spec(tmp_path / "spec.json")
+    target = write_target(tmp_path / "target")
+    data_dir = tmp_path / "data"
+    p = Pipeline("t-midfail", stages=default_stages(), data_dir=data_dir)
+    # 不带 plan：requirements 成功，orchestration 因缺计划失败。
+    first = p.run(spec_path=str(spec_path), target_dir=str(target))
+    assert first.finished is False
+    assert first.failed_stage == "orchestration"
+
+    req_steps_before = len([s for s in p.record.steps() if s.stage == "requirements"])
+    plan_path = _write_plan(tmp_path / "plan.json")
+
+    p2 = Pipeline("t-midfail", stages=default_stages(), data_dir=data_dir)
+    second = p2.resume(plan_path=str(plan_path))
+    assert second.finished is True
+    assert second.stages_completed == ["requirements", "orchestration", "delivery"]
+    # requirements 阶段不应新增任何步骤（复用了证据链里已有的 spec 结果）。
+    req_steps_after = len([s for s in p2.record.steps() if s.stage == "requirements"])
+    assert req_steps_after == req_steps_before
+
+
+def test_resume_inputs_can_be_overridden(tmp_path, monkeypatch):
+    """旧 run 记录了坏 plan 路径，resume 用好 plan 覆盖后成功。"""
+    import se_agent.orchestration.quality as quality
+
+    def _boom(spec_json):
+        raise RuntimeError("无计划（测试桩）")
+
+    monkeypatch.setattr(quality, "quality_decompose", _boom)
+
+    spec_path = _write_spec(tmp_path / "spec.json")
+    target = write_target(tmp_path / "target")
+    bad_plan = tmp_path / "bad-plan.json"
+    bad_plan.write_text(json.dumps({"plan_id": "X", "tasks": []}), encoding="utf-8")
+    data_dir = tmp_path / "data"
+
+    p = Pipeline("t-override", stages=default_stages(), data_dir=data_dir)
+    first = p.run(spec_path=str(spec_path), plan_path=str(bad_plan), target_dir=str(target))
+    assert first.failed_stage == "orchestration"
+
+    good_plan = _write_plan(tmp_path / "good-plan.json")
+    p2 = Pipeline("t-override", stages=default_stages(), data_dir=data_dir)
+    second = p2.resume(plan_path=str(good_plan))
+    assert second.finished is True
+    assert second.stages_completed == ["requirements", "orchestration", "delivery"]
+
+
 def test_record_is_append_only_and_verifiable(tmp_path):
     spec_path = _write_spec(tmp_path / "spec.json")
     plan_path = _write_plan(tmp_path / "plan.json")

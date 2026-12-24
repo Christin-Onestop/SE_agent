@@ -77,6 +77,7 @@ flowchart LR
 | 篡改检测 | 损坏行、序号回退都在 `verify()` 中报告，不静默覆盖 | `verify` |
 | 门禁诚实 | 门禁不通过即抛 `PipelineError`，已写证据保留供定位 | `Pipeline._run_stage` |
 | 断点续跑 | `resume` 只执行尚未 `ok` 的阶段，不重复执行已完成阶段 | `completed_stages` |
+| 上下文恢复 | `resume` 自动从证据链恢复上次输入，可用新参数覆盖补缺 | `recorded_inputs` / `completed_results` |
 
 ## 5. 使用方式
 
@@ -94,8 +95,11 @@ uv run se-agent-pipeline run \
   --target examples/deliverables/campus-study \
   --package data/package
 
-# 断点续跑
+# 断点续跑（自动恢复上次输入）
 uv run se-agent-pipeline resume --run-id run-20261223-000000
+
+# 上次缺计划失败 → 这次补 --plan 续跑
+uv run se-agent-pipeline resume --run-id run-20261223-000000 --plan tests/fixtures/todo-plan.json
 
 # 回放证据链并做一致性校验
 uv run se-agent-pipeline replay --run-id run-20261223-000000

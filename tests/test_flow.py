@@ -217,3 +217,156 @@ def test_api_invalid_edit_returns_422(client):
     client.post(f"/api/flows/{fid}/advance")
     r = client.post(f"/api/flows/{fid}/edit", json={"artifact": {"bad": True}})
     assert r.status_code == 422
+
+
+# -- target_dir 打通交付验收 ----------------------------------------------
+
+def test_store_target_dir_roundtrip(tmp_path):
+    store = FlowStore(str(tmp_path / "flow.sqlite3"))
+    flow = store.create_flow("做一个校园学习助手", target_dir="/some/dir")
+    assert flow["target_dir"] == "/some/dir"
+    store.set_target_dir(flow["flow_id"], "/other/dir")
+    assert store.get_flow(flow["flow_id"])["target_dir"] == "/other/dir"
+    # 清空
+    store.set_target_dir(flow["flow_id"], "")
+    assert store.get_flow(flow["flow_id"])["target_dir"] == ""
+
+
+def test_store_migrates_old_schema(tmp_path):
+    """旧库（无 target_dir 列）初始化后自动补列且不丢数据。"""
+    import sqlite3
+
+    path = str(tmp_path / "old.sqlite3")
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE flows (flow_id TEXT PRIMARY KEY, idea TEXT NOT NULL, name TEXT,"
+        " status TEXT NOT NULL, current_stage TEXT, created_at REAL NOT NULL, updated_at REAL NOT NULL)"
+    )
+    conn.execute(
+        "INSERT INTO flows VALUES ('f1', '旧想法', '旧名', 'active', 'requirements', 1.0, 1.0)"
+    )
+    conn.commit()
+    conn.close()
+
+    store = FlowStore(path)
+    flow = store.get_flow("f1")
+    assert flow["idea"] == "旧想法"
+    assert flow["target_dir"] == ""
+
+
+def test_delivery_with_target_dir_runs_acceptance(engine, tmp_path):
+    """设置 target_dir 后交付验收真正闭环（acceptance 非空）。"""
+    from delivery_helpers import write_target
+
+    eng, store = engine
+    target = write_target(tmp_path / "target")
+    fid = store.create_flow("做一个校园学习助手", target_dir=str(target))["flow_id"]
+
+    eng.advance(fid)
+    eng.approve(fid)
+    eng.advance(fid)
+    eng.approve(fid)
+    eng.advance(fid)
+
+    artifact = store.get_stage(fid, "delivery")["artifact"]
+    assert artifact["acceptance"] is not None
+    assert "matrix" in artifact
+
+
+def test_target_dir_invalid_returns_422(client, tmp_path):
+    """target_dir 指向不存在目录 → 422 且文案含路径。"""
+    from delivery_helpers import write_target
+
+    target = write_target(tmp_path / "target")
+    r = client.post("/api/flows", json={"idea": "做一个校园学习助手"})
+    fid = r.json()["flow_id"]
+    client.post(f"/api/flows/{fid}/advance")
+    client.post(f"/api/flows/{fid}/approve", json={"reviewer": "A"})
+    client.post(f"/api/flows/{fid}/advance")
+    client.post(f"/api/flows/{fid}/approve", json={"reviewer": "B"})
+
+    # 设置一个不存在的目录
+    r = client.post(f"/api/flows/{fid}/target", json={"target_dir": str(tmp_path / "nope")})
+    assert r.status_code == 200
+    r = client.post(f"/api/flows/{fid}/advance")
+    assert r.status_code == 422
+    assert "交付目录" in r.json()["detail"]
+    # 目录存在但缺 manifest.json 也应拒绝
+    (tmp_path / "empty-dir").mkdir()
+    client.post(f"/api/flows/{fid}/target", json={"target_dir": str(tmp_path / "empty-dir")})
+    r = client.post(f"/api/flows/{fid}/advance")
+    assert r.status_code == 422
+    assert "manifest.json" in r.json()["detail"]
+    del target
+
+
+# -- 状态机原子性与崩溃恢复 -----------------------------------------------
+
+def test_concurrent_advance_only_one_wins(engine):
+    """并发 advance 同一阶段：恰好一个成功，另一个被 claim_stage 拒绝。"""
+    import threading
+
+    eng, store = engine
+    fid = store.create_flow("做一个校园学习助手")["flow_id"]
+
+    results: list[str] = []
+    lock = threading.Lock()
+
+    def worker():
+        try:
+            eng.advance(fid)
+            with lock:
+                results.append("ok")
+        except FlowError:
+            with lock:
+                results.append("flowerror")
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+
+    assert sorted(results) == ["flowerror", "ok"]
+    # 恰好执行一次（run_count 只 +1）
+    assert store.get_stage(fid, "requirements")["run_count"] == 1
+    # 最终停在 awaiting_review（成功的那个正常走完）
+    assert store.get_stage(fid, "requirements")["status"] == STAGE_AWAITING
+
+
+def test_recover_running_resets_to_failed(tmp_path):
+    from se_agent.flow.flow_store import STAGE_RUNNING
+
+    store = FlowStore(str(tmp_path / "flow.sqlite3"))
+    flow = store.create_flow("做一个校园学习助手")
+    fid = flow["flow_id"]
+    # 手工把 requirements 置为 running（模拟崩溃遗留）
+    store.claim_stage(fid, "requirements")
+    assert store.get_stage(fid, "requirements")["status"] == STAGE_RUNNING
+
+    # 重建引擎触发 recover_running
+    FlowEngine(store, data_dir=str(tmp_path), mode="mock")
+    stage = store.get_stage(fid, "requirements")
+    assert stage["status"] == "failed"
+    assert "中断" in stage["error"]
+
+
+def test_server_entrypoint_importable(tmp_path, monkeypatch):
+    """server 模块可导入，main() 走 uvicorn.run 且参数正确。"""
+    import se_agent.flow.server as server
+
+    captured: dict = {}
+
+    def _fake_run(target, **kwargs):
+        captured["target"] = target
+        captured.update(kwargs)
+
+    monkeypatch.setattr(server, "uvicorn_run", _fake_run)
+    monkeypatch.setenv("SE_AGENT_DATA_DIR", str(tmp_path))
+    server._store = FlowStore(str(tmp_path / "flow.sqlite3"))
+    server._engine = FlowEngine(server._store, data_dir=str(tmp_path), mode="mock")
+
+    server.main()
+    assert captured["target"] == "se_agent.flow.server:app"
+    assert captured["host"] == "127.0.0.1"
+    assert captured["port"] == 8511

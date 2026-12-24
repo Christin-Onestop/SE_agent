@@ -69,13 +69,33 @@ uv run se-agent-flow            # 等价 python -m se_agent.flow
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/flows` | 创建流程（`{idea, name}`） |
+| POST | `/api/flows` | 创建流程（`{idea, name, target_dir?}`） |
 | GET | `/api/flows` | 列出所有流程 |
 | GET | `/api/flows/{id}` | 流程完整状态 |
 | POST | `/api/flows/{id}/advance` | 执行当前阶段 |
 | POST | `/api/flows/{id}/approve` | 批准当前产物 |
 | POST | `/api/flows/{id}/edit` | 编辑产物后批准（`{artifact}`） |
 | POST | `/api/flows/{id}/reject` | 驳回当前产物 |
+| POST | `/api/flows/{id}/target` | 设置/清空交付目录（`{target_dir}`） |
+
+## 交付目录（target_dir）
+
+交付验收（delivery）阶段需要一个「交付目录」才能真正跑独立验收——它是编码线
+（C 线）的产物，须含 `manifest.json`：
+
+- 创建流程时可带 `target_dir`，也可在流程创建后 `POST /api/flows/{id}/target` 再指定；
+  空字符串表示清空（回到「诚实未验收」）。
+- 推进 delivery 阶段时前置校验：目录存在 → 是目录 → 含 `manifest.json`，
+  不满足则阶段落 `failed` 并给出中文原因，可修正后重跑。
+- 未设置 `target_dir` 时维持现状：`acceptance=null`、`summary.acceptance="skipped"`，
+  不伪造通过。
+
+## 并发与崩溃恢复
+
+- 阶段迁移用 SQLite `BEGIN IMMEDIATE` 事务 + 状态 CAS，同一阶段并发 `advance` /
+  并发 `approve` 时只有一个成功，其余返回 422。
+- 服务启动时调用 `recover_running()`：上次崩溃遗留在 `running` 的阶段自动置为
+  `failed`（error 提示「上次执行被中断，请重跑」），不会永久卡死。
 
 ## 诚实边界
 

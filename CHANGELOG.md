@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 修复核心模型层未加载 `.env` 导致需求论证读不到密钥的问题：`load_dotenv` 原来只在 `orchestration/agent.py` 的 `request_json()` 中调用，`RequirementsEngine → ModelRunner` 链路未加载项目 `.env`。现于 `core/models.py` 新增 `load_project_env()`（当前工作目录优先、仓库根兜底、不覆盖显式环境变量）并在模块级调用，`agent.py` 复用同一函数；新增 2 项回归测试 `tests/test_project_env.py`。
+
+- 修复流程默认模式：`flow` 默认 `mode` 由 `mock` 改为 `deepseek`（默认调用真实模型），并修复 `run_requirements` 中 `RunConfig(mode="auto")` 的非法值 bug（合法值仅 `mock`/`deepseek`/`api`）。
+
+### Added
+
+- 顶层整合界面 Crucible 四项 P0 整改（依赖声明 / 交付闭环 / 断点续跑 / 并发与恢复）：
+  - 显式声明 `uvicorn` 依赖（`pyproject.toml` + `uv.lock`），`server.py` 顶部 import，入口 `main()` 冒烟测试；
+  - 打通 `target_dir`：`flows` 表幂等加列 + `create_flow`/`set_target_dir` + `POST /api/flows/{id}/target` + delivery 阶段前置校验（存在/是目录/含 `manifest.json`）+ 前端交付目录输入框，交付验收从「永远 skipped」变为可真正跑独立验收；
+  - 修好 `pipeline.resume()` 上下文恢复：证据链存完整 result，`recorded_inputs()`/`completed_results()` 从证据链重建输入与已完成阶段产物，`resume(**inputs)` 自动恢复旧输入并允许覆盖补缺，CLI `resume` 子命令补齐 `--idea/--spec/--plan/--target/--package`；
+  - flow 状态机加原子性与中断恢复：`BEGIN IMMEDIATE` 事务 + `claim_stage`/`approve_stage`/`reject_stage`/`fail_stage`/`finish_stage` 状态 CAS + 启动时 `recover_running()`，前端防重复点击。
+  - 新增测试 14 项（flow 7 项 + pipeline 2 项 + 入口 1 项 + env 2 项…），详见 `tests/test_flow.py`、`tests/test_pipeline.py`。
+
 - B 线新增版本化审批台账、编排入口、下游失效和恢复测试。[接入说明](docs/14-run-ledger.md)
 
 - 作业二增加任务复验讨论、修订版试跑、网页自动检查和有限返工。[配置与测试记录](docs/auto-trial.md)
